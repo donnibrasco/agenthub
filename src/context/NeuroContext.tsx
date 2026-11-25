@@ -76,6 +76,8 @@ export interface JobLog {
   role?: 'user' | 'agent';
   author?: string;
   steps?: AgentStep[];
+  /** 'run-failed': why an agent run failed (shown in the thread). */
+  kind?: string;
 }
 
 export interface NeuroJob {

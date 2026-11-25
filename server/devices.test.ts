@@ -54,6 +54,8 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
   const db = new NeuroDatabase(':memory:');
   const hub = new DeviceHub(db);
   configureLocalAgents(hub);
+  const autoAdded: string[] = [];
+  hub.onHarnessReady = (_device, harness) => autoAdded.push(harness);
   const app = express();
   app.use(express.json());
   hub.registerRoutes(app);
@@ -79,6 +81,7 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
     assert.equal(device.name, os.hostname());
     assert.deepEqual(device.report.harnesses?.codex, { installed: true, version: '0.171.0', signedIn: true, latest: '9.9.9' });
     assert.equal(device.report.harnesses?.claude?.signedIn, true);
+    assert.deepEqual(autoAdded.sort(), ['claude', 'codex'], 'an agent is added for each ready CLI');
     const saved = JSON.parse(fs.readFileSync(path.join(home, '.agenthub', 'config.json'), 'utf8'));
     assert.equal(saved.key, key, 'the connector remembers its key for later runs');
 
@@ -115,6 +118,9 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
     await until(() => hub.get(deviceId)!.actions.codex?.status !== 'running');
     assert.equal(hub.get(deviceId)!.actions.codex?.status, 'failed');
     assert.match(hub.get(deviceId)!.actions.codex?.error ?? '', /Updating Codex failed|Installing Codex failed/);
+
+    // Later reports (the install above triggered one) don't add agents again.
+    assert.equal(autoAdded.length, 2);
 
     // Removing the computer stops the connector.
     await fetch(`${base}/api/devices/${deviceId}`, { method: 'DELETE' });

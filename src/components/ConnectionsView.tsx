@@ -168,7 +168,8 @@ function harnessState(device: Device, harness: Harness, busyKey: string | null) 
 }
 
 export function ConnectionsView({ onNewChat }: { onNewChat: () => void }) {
-  const { agents, connectModel, disconnectModel, setEditingModel, setIsConnectModalOpen } = useNeuro();
+  const { agents, connectModel, disconnectModel, setEditingModel, setIsConnectModalOpen, refreshWorkspace } = useNeuro();
+  const readyCount = useRef(-1);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const devicesRef = useRef<Device[] | null>(null);
   devicesRef.current = devices;
@@ -205,8 +206,15 @@ export function ConnectionsView({ onNewChat }: { onNewChat: () => void }) {
   }
 
   const refresh = useCallback(async () => {
-    try { setDevices(await listDevices()); setCheckedAt(Date.now()); } catch (err) { setNotice(err instanceof Error ? err.message : 'Could not load computers.'); }
-  }, []);
+    try {
+      const next = await listDevices();
+      setDevices(next);
+      setCheckedAt(Date.now());
+      // When a CLI becomes ready, AgentHub adds its agent on the server; load it.
+      const ready = next.reduce((n, d) => n + Object.values(d.report.harnesses ?? {}).filter(h => h?.installed && h.signedIn).length, 0);
+      if (ready !== readyCount.current) { readyCount.current = ready; void refreshWorkspace(); }
+    } catch (err) { setNotice(err instanceof Error ? err.message : 'Could not load computers.'); }
+  }, [refreshWorkspace]);
   useEffect(() => {
     void refresh();
     // Check every 5 s, or every 2 s while an install or sign-in is running.

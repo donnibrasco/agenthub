@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent, type FormEvent, type MouseEventHandler } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MouseEventHandler } from 'react';
+import { isRunnableAgent } from '../lib/modelConnection';
 import { submitOnEnter } from '../lib/submitOnEnter';
 import { ArrowRight, Bot, Code2, FileText, ListChecks, MessageSquare, Paperclip, Search, Upload } from 'lucide-react';
 import { AttachmentTray, useAttachments } from './AttachmentTray';
@@ -16,7 +17,9 @@ export function NewJobView({ onStarted, onAskCodex }: {
   onStarted: (id: string, run: boolean) => void;
   onAskCodex: MouseEventHandler<HTMLButtonElement>;
 }) {
-  const { agents, createJob, setIsConnectModalOpen, setEditingModel } = useNeuro();
+  const { agents, createJob, setIsConnectModalOpen, setEditingModel, refreshWorkspace } = useNeuro();
+  // Agents can be added in the background (a computer's Codex or Claude Code becoming ready).
+  useEffect(() => { void refreshWorkspace(); }, [refreshWorkspace]);
   const [draft, setDraft] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [category, setCategory] = useState<NeuroJob['category']>('Engineering');
@@ -27,7 +30,7 @@ export function NewJobView({ onStarted, onAskCodex }: {
   const attachments = useAttachments();
   const hasContent = Boolean(draft.trim() || attachments.readyIds.length);
   const agent = agents.find(item => item.id === selected);
-  const connected = agents.filter(item => item.endpointUrl);
+  const connected = agents.filter(isRunnableAgent);
 
   async function start(event: FormEvent) {
     event.preventDefault();

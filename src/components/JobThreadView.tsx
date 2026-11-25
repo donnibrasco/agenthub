@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isRunnableAgent } from '../lib/modelConnection';
 import { submitOnEnter } from '../lib/submitOnEnter';
 import { ArrowLeft, ArrowUp, Bot, Check, CircleAlert, LoaderCircle, Pause, Play } from 'lucide-react';
 import { useNeuro, type NeuroJob } from '../context/NeuroContext';
@@ -19,7 +20,7 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
   const working = busy || serverRunning;
   const conversation = job.logs.filter(entry => entry.role);
   const activity = job.logs.filter(entry => !entry.role);
-  const agent = job.assignedType === 'agent' ? agents.find(entry => entry.id === job.assignedToId && entry.endpointUrl) : undefined;
+  const agent = job.assignedType === 'agent' ? agents.find(entry => entry.id === job.assignedToId && isRunnableAgent(entry)) : undefined;
   const canRun = Boolean(agent) && job.status !== 'paused';
   const hasReply = conversation.some(entry => entry.role === 'agent');
   const status = busy ? 'in_progress' : job.status;
@@ -129,16 +130,34 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
         {!agent && (
           <div className="workspace-card space-y-2 border-[#e6d8c9] bg-[#fbf4e9] p-3.5">
             <p className="flex items-center gap-2 text-sm"><CircleAlert aria-hidden="true" className="size-4" /> Assign a connected agent to run this job.</p>
-            {agents.some(entry => entry.endpointUrl) && <div className="flex flex-wrap gap-2">
+            {agents.some(isRunnableAgent) && <div className="flex flex-wrap gap-2">
               <select aria-label="Assign agent" className="workspace-input max-w-full" value={assignee} onChange={event => setAssignee(event.target.value)}>
                 <option value="">Select agent</option>
-                {agents.filter(entry => entry.endpointUrl).map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                {agents.filter(isRunnableAgent).map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
               </select>
               <button type="button" disabled={!assignee} onClick={() => void assign()} className="workspace-button">Assign</button>
             </div>}
           </div>
         )}
         {status === 'paused' && <p className="rounded-xl bg-[#f7eed7] px-3 py-2 text-sm text-[#6d551d]">This job is paused. Resume it to continue.</p>}
+        {status === 'failed' && !working && (() => {
+          const failure = [...job.logs].reverse().find(entry => entry.kind === 'run-failed');
+          return (
+            <div role="alert" className="flex flex-wrap items-start gap-3 rounded-2xl border border-[#a44e32]/25 bg-[#f9ece4] p-4">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[#922d1d]" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-[#922d1d]">{failure?.author || job.assignedToName || 'The agent'} couldn't run this job</p>
+                <p className="mt-1 text-sm break-words text-[#4b4941]">
+                  {failure?.message || 'No reason was recorded. Check the agent in Connections, then try again.'}
+                </p>
+                {!agent && <p className="mt-1 text-sm text-[#4b4941]">Pick an agent that can run it below.</p>}
+              </div>
+              {canRun && !conversation.length && (
+                <button type="button" onClick={() => void send()} className="workspace-primary min-h-9"><Play aria-hidden="true" className="size-4" /> Retry</button>
+              )}
+            </div>
+          );
+        })()}
       </section>
 
       <form className="sticky bottom-3 z-10 space-y-2 rounded-3xl border border-[#d8d3ca] bg-[#fffdfa] p-3 shadow-[0_8px_30px_#26251e14] transition focus-within:border-[#8bb6ae] focus-within:ring-4 focus-within:ring-[#e7efe7] sm:bottom-5" onSubmit={event => { event.preventDefault(); if (canRun && !busy && draft.trim()) void send(draft.trim()); }}>
@@ -149,8 +168,8 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
         <div className="flex flex-wrap items-center gap-2 pl-2">
           <span className="text-xs text-[#8a8478]">{working ? 'The agent is working…' : <><span className="hidden sm:inline">Enter to send · Shift+Enter for a new line · </span>{jobStatusLabels[job.status]}</>}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {canRun && !busy && !conversation.length && job.status !== 'completed' &&
-              <button type="button" className="workspace-button" onClick={() => void send()}><Play aria-hidden="true" className="size-4" /> {job.status === 'failed' ? 'Retry job' : 'Run job'}</button>}
+            {canRun && !busy && !conversation.length && job.status !== 'completed' && job.status !== 'failed' &&
+              <button type="button" className="workspace-button" onClick={() => void send()}><Play aria-hidden="true" className="size-4" /> Run job</button>}
             {job.status === 'paused' ? <button type="button" className="workspace-button" onClick={() => void changeStatus(agent ? 'in_progress' : 'queued')}><Play aria-hidden="true" className="size-4" /> Resume</button> :
               !busy && (job.status === 'queued' || job.status === 'in_progress') && <button type="button" className="workspace-button" onClick={() => void changeStatus('paused')}><Pause aria-hidden="true" className="size-4" /> Pause job</button>}
             <button type="submit" disabled={!canRun || working || !draft.trim()} aria-label="Send reply" title="Send reply"

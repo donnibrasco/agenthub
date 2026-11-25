@@ -431,6 +431,10 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
       return { jobs: db.listJobs(), models: db.listModels() };
     } catch (error) {
       setStatusAfterRun.run('failed', id, agent.id);
+      // Keep the reason on the job so the thread can show it later, not just in this response.
+      const reason = error instanceof Error ? error.message : 'The agent could not run this job.';
+      db.db.prepare("UPDATE jobs SET logs_json = json_insert(logs_json, '$[#]', json(?)) WHERE id = ?")
+        .run(JSON.stringify({ timestamp: new Date().toISOString(), level: 'warn', kind: 'run-failed', author: agent.name, message: reason.slice(0, 1000) }), id);
       throw error;
     } finally {
       runningJobs.delete(id);

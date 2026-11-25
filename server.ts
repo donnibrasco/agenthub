@@ -10,6 +10,7 @@ import { NeuroDatabase } from './server/db.ts';
 import { WorkspaceActionError, workspaceActions, workspaceRoute } from './server/workspaceActions.ts';
 import { registerAttachmentRoutes } from './server/attachments.ts';
 import { DeviceHub } from './server/devices.ts';
+import { localAgentEndpoint } from './src/lib/modelConnection.ts';
 import { DOWNLOAD_FILES, latestDesktopRelease, type DownloadOs } from './server/releases.ts';
 import { configureLocalAgents } from './server/localAgents.ts';
 import { findBestIdleAgent } from './src/lib/jobAssignment.ts';
@@ -28,6 +29,18 @@ async function startServer() {
   const workspace = workspaceActions(db, workspaceSecret);
   const deviceHub = new DeviceHub(db);
   configureLocalAgents(deviceHub);
+  // When Codex or Claude Code is ready on a computer, add an agent for it (once), so it shows up in New chat.
+  deviceHub.onHarnessReady = (device, harness) => {
+    const provider = harness === 'claude' ? 'Claude Code' : 'Codex CLI';
+    const label = harness === 'claude' ? 'Claude Code' : 'Codex';
+    const endpointUrl = localAgentEndpoint(provider, device.id);
+    if (db.listModels().some(model => model.endpointUrl === endpointUrl)) return;
+    workspace.createModel({
+      name: `${label} on ${device.name}`, provider, modelId: 'default', endpointUrl,
+      runtime: 'Local Workstation', category: 'Engineering',
+      description: `${label} running on ${device.name} with your ${harness === 'claude' ? 'Claude' : 'ChatGPT'} account.`,
+    });
+  };
   const startedAt = Date.now();
 
   // ── Health check (returns agent count & SQLite connection status) ──

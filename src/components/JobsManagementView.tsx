@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isRunnableAgent } from '../lib/modelConnection';
 import { useNeuro, NeuroJob } from '../context/NeuroContext';
 import { calculateFleetUtilization } from '../lib/jobAssignment';
 import { CreateJobModal } from './CreateJobModal';
@@ -355,7 +356,7 @@ export function JobsManagementView() {
                     >
                       <option value="" disabled>Change assignee…</option>
                       <optgroup label="Connected agents">
-                        {agents.map(a => (
+                        {agents.filter(isRunnableAgent).map(a => (
                           <option key={a.id} value={`agent:${a.id}`}>
                             {a.name} ({a.status})
                           </option>

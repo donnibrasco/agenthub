@@ -139,3 +139,9 @@ export function generateConnectionFingerprint(seed: string): string {
   const hex = (hash >>> 0).toString(16).padStart(8, '0');
   return `e2ee:${hex.slice(0, 4)}...${hex.slice(4, 8)}`;
 }
+
+/** Can this agent run jobs? API agents need an endpoint; Codex/Claude agents must be linked to a computer. */
+export function isRunnableAgent(agent: { provider?: string; endpointUrl?: string }): boolean {
+  if (!agent.endpointUrl) return false;
+  return !isLocalAgentProvider(agent.provider) || Boolean(parseLocalAgentEndpoint(agent.endpointUrl));
+}

@@ -99,7 +99,12 @@ export class DeviceHub {
         report_json TEXT NOT NULL DEFAULT '{}'
       );
     `);
+    // Which CLIs already got an agent automatically (so a revoked agent isn't re-added).
+    try { db.db.exec("ALTER TABLE devices ADD COLUMN auto_agents TEXT NOT NULL DEFAULT ''"); } catch { /* column exists */ }
   }
+
+  /** Called once per computer and CLI when it's first installed and signed in. */
+  onHarnessReady?: (device: Device, harness: Harness) => void;
 
   private row(id: string) {
     return this.db.db.prepare('SELECT * FROM devices WHERE id = ?').get(id) as unknown as Row | undefined;
@@ -161,10 +166,23 @@ export class DeviceHub {
   }
 
   saveReport(id: string, report: DeviceReport) {
-    const name = typeof report.hostname === 'string' && report.hostname.trim() ? report.hostname.trim().slice(0, 80) : undefined;
+    // macOS hostnames end in ".local"; people know the computer by the rest.
+    const name = typeof report.hostname === 'string' && report.hostname.trim() ? report.hostname.trim().replace(/\.local$/i, '').slice(0, 80) : undefined;
     this.db.db.prepare(`UPDATE devices SET report_json = ?, platform = ?, connector_version = ?, last_seen_at = ?${name ? ', name = ?' : ''} WHERE id = ?`)
       .run(JSON.stringify(report).slice(0, 20_000), String(report.platform || '').slice(0, 40), String(report.connectorVersion || '').slice(0, 20),
         new Date().toISOString(), ...(name ? [name] : []), id);
+
+    for (const harness of ['codex', 'claude'] as const) {
+      const state = report.harnesses?.[harness];
+      if (!state?.installed || !state.signedIn) continue;
+      const done = (this.db.db.prepare('SELECT auto_agents FROM devices WHERE id = ?').get(id) as { auto_agents?: string } | undefined)?.auto_agents ?? '';
+      if (done.split(',').includes(harness)) continue;
+      this.db.db.prepare('UPDATE devices SET auto_agents = ? WHERE id = ?').run([done, harness].filter(Boolean).join(','), id);
+      const device = this.get(id);
+      if (device) {
+        try { this.onHarnessReady?.(device, harness); } catch { /* adding the agent is a convenience; never fail the report */ }
+      }
+    }
   }
 
   /** Queues work for a computer. Resolves when the connector reports it finished. */

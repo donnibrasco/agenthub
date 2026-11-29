@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEventHandler } from 'react';
 import { isRunnableAgent } from '../lib/modelConnection';
 import { submitOnEnter } from '../lib/submitOnEnter';
-import { listDevices, type Device } from '../lib/devices';
+import { desktopBridge, listDevices, pairDevice, type Device } from '../lib/devices';
 import { isLocalAgentProvider, parseLocalAgentEndpoint, parseLocalModelPort } from '../lib/modelConnection';
-import { ArrowRight, Bot, Code2, FileText, ListChecks, MessageSquare, Paperclip, Search, Upload } from 'lucide-react';
+import { ArrowRight, Bot, Code2, FileText, Laptop, ListChecks, Loader2, MessageSquare, Paperclip, Plus, Search, Upload } from 'lucide-react';
 import { AttachmentTray, useAttachments } from './AttachmentTray';
 import { useNeuro, type NeuroAgent, type NeuroJob } from '../context/NeuroContext';
 
@@ -54,6 +54,7 @@ export function NewJobView({ onStarted, onAskCodex }: {
   const attachments = useAttachments();
   const hasContent = Boolean(draft.trim() || attachments.readyIds.length);
   const agent = agents.find(item => item.id === selected);
+  useEffect(() => { if (selected && !agents.some(a => a.id === selected)) setSelected(null); }, [agents, selected]);
   const [modelChoice, setModelChoice] = useState('');
   const [customModel, setCustomModel] = useState('');
   const [devices, setDevices] = useState<Device[]>([]);
@@ -63,8 +64,44 @@ export function NewJobView({ onStarted, onAskCodex }: {
   const modelOptions = useMemo(() => modelChoicesFor(agent, devices), [agent, devices]);
   useEffect(() => { setModelChoice(agent?.model || 'default'); setCustomModel(''); }, [agent?.id, agent?.model]);
   const chosenModel = modelChoice === OTHER ? customModel.trim() : modelChoice;
-  // Agents on a computer that was removed can't run, so they aren't offered.
-  const connected = agents.filter(a => isRunnableAgent(a) && (!devicesLoaded || !isLocalAgentProvider(a.provider) || devices.some(d => d.id === parseLocalAgentEndpoint(a.endpointUrl || ''))));
+  // Inside the desktop app: which computer this is, so its own agents come first.
+  const desktop = desktopBridge();
+  const [desktopStatus, setDesktopStatus] = useState<{ paired: boolean; deviceId: string | null } | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  useEffect(() => {
+    if (!desktop) return;
+    void desktop.getStatus().then(status => status && setDesktopStatus(status));
+    return desktop.onStatus(status => setDesktopStatus(status));
+  }, [desktop]);
+  useEffect(() => { if (desktop) listDevices().then(list => { setDevices(list); setDevicesLoaded(true); }).catch(() => {}); }, [desktop, desktopStatus?.deviceId]);
+
+  // Group agents by where they run. Agents on removed or offline computers can't run now, so they aren't offered.
+  const deviceOf = (a: NeuroAgent) => devices.find(d => d.id === parseLocalAgentEndpoint(a.endpointUrl || ''));
+  const runnable = agents.filter(isRunnableAgent);
+  const groups = [
+    { title: 'This computer', items: runnable.filter(a => isLocalAgentProvider(a.provider) && desktopStatus?.deviceId && deviceOf(a)?.id === desktopStatus.deviceId && deviceOf(a)?.online) },
+    { title: desktopStatus?.deviceId ? 'Your other computers' : 'Your computers', items: runnable.filter(a => isLocalAgentProvider(a.provider) && (!devicesLoaded || (deviceOf(a)?.online && deviceOf(a)?.id !== desktopStatus?.deviceId))) },
+    { title: 'Cloud & API', items: runnable.filter(a => !isLocalAgentProvider(a.provider)) },
+  ].filter(g => g.items.length);
+  const hiddenOffline = devicesLoaded ? runnable.filter(a => isLocalAgentProvider(a.provider) && deviceOf(a) && !deviceOf(a)!.online).length : 0;
+  const connected = groups.flatMap(g => g.items);
+  const thisComputerMissing = Boolean(desktop && desktopStatus && !desktopStatus.paired);
+
+  async function connectThisComputer() {
+    if (!desktop) return;
+    setConnecting(true);
+    setError('');
+    try {
+      const { deviceId, key } = await pairDevice();
+      if (!(await desktop.pair(deviceId, key)).ok) throw new Error('The desktop app did not accept the connection.');
+      // Its Codex / Claude Code agents appear once the connector reports in.
+      window.setTimeout(() => { void refreshWorkspace(); listDevices().then(setDevices).catch(() => {}); }, 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not connect this computer.');
+    } finally {
+      setConnecting(false);
+    }
+  }
 
   async function start(event: FormEvent) {
     event.preventDefault();
@@ -118,13 +155,31 @@ export function NewJobView({ onStarted, onAskCodex }: {
         <AttachmentTray files={attachments.files} onRemove={attachments.remove} />
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium text-[#665f54]">Who should do it?</legend>
+          {thisComputerMissing && (
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-[#8bb6ae] bg-[#e9f2eb] p-3">
+              <Laptop aria-hidden="true" className="size-5 shrink-0 text-[#08666c]" />
+              <p className="min-w-0 flex-1 text-sm text-[#282820]"><b className="font-semibold">Use Codex, Claude Code and local models on this computer.</b> <span className="text-[#4b4941]">It isn't connected to AgentHub yet.</span></p>
+              <button type="button" onClick={() => void connectThisComputer()} disabled={connecting} className="workspace-primary min-h-9">
+                {connecting ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Plus aria-hidden="true" className="size-4" />} Connect this computer
+              </button>
+            </div>
+          )}
+          {groups.map(group => (
+            <div key={group.title} className="space-y-1.5">
+              {groups.length > 1 && <p className="text-xs font-medium text-[#8a8478]">{group.title}</p>}
+              <div className="flex flex-wrap gap-2">
+                {group.items.map(item => (
+                  <label key={item.id} title={deviceOf(item) ? `Runs on ${deviceOf(item)!.name}` : undefined}
+                    className="workspace-button cursor-pointer rounded-full has-[:checked]:border-[#08666c] has-[:checked]:bg-[#08666c] has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#08666c]">
+                    <input className="sr-only" type="radio" name="job-agent" value={item.id} checked={agent?.id === item.id} onChange={() => setSelected(item.id)} />
+                    <Bot aria-hidden="true" className="size-4" /> {item.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+          {hiddenOffline > 0 && <p className="text-xs text-[#8a8478]">{hiddenOffline} agent{hiddenOffline === 1 ? '' : 's'} on offline computers hidden. Open AgentHub on that computer to use {hiddenOffline === 1 ? 'it' : 'them'}.</p>}
           <div className="flex flex-wrap gap-2">
-            {connected.map(item => (
-              <label key={item.id} className="workspace-button cursor-pointer rounded-full has-[:checked]:border-[#08666c] has-[:checked]:bg-[#08666c] has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#08666c]">
-                <input className="sr-only" type="radio" name="job-agent" value={item.id} checked={agent?.id === item.id} onChange={() => setSelected(item.id)} />
-                <Bot aria-hidden="true" className="size-4" /> {item.name}
-              </label>
-            ))}
             <label className="workspace-button cursor-pointer rounded-full has-[:checked]:border-[#08666c] has-[:checked]:bg-[#e6efea] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#08666c]">
               <input className="sr-only" type="radio" name="job-agent" value="" checked={!agent} onChange={() => setSelected(null)} />
               Assign later

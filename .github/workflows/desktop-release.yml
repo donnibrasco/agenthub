@@ -46,7 +46,7 @@ jobs:
           HAVE="$(node -p "require('./package.json').version")"
           echo "Commit ${GITHUB_SHA::7}: desktop/package.json says $HAVE, tag says $WANT"
           if [ "$WANT" != "$HAVE" ]; then
-            echo "::error::Tag $TAG doesn't match desktop/package.json ($HAVE) on commit ${GITHUB_SHA::7}. Push your latest code first, then run the workflow again with tag desktop-v$HAVE."
+            echo "::error::GitHub has app version $HAVE (commit ${GITHUB_SHA::7}), but you asked for $WANT. Push your latest code to main (git push or Sync), wait for it to finish, then run this workflow again with tag $TAG."
             exit 1
           fi
       - run: npm ci

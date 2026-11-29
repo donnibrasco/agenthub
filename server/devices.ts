@@ -101,6 +101,10 @@ export class DeviceHub {
     `);
     // Which CLIs already got an agent automatically (so a revoked agent isn't re-added).
     try { db.db.exec("ALTER TABLE devices ADD COLUMN auto_agents TEXT NOT NULL DEFAULT ''"); } catch { /* column exists */ }
+    // A setup command that was never used leaves a "New computer" entry; drop those after a day.
+    const prune = () => db.db.prepare('DELETE FROM devices WHERE last_seen_at IS NULL AND created_at < ?').run(new Date(Date.now() - 24 * 3600_000).toISOString());
+    prune();
+    setInterval(prune, 6 * 3600_000).unref();
   }
 
   /** Called once per computer and CLI when it's first installed and signed in. */

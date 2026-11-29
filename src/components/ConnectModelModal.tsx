@@ -341,7 +341,7 @@ export function ConnectModelModal() {
                 list="available-model-ids"
                 className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] font-mono placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs"
               />
-              {isCodexCli && <p className="text-[#665f54]">Use “default” for your Codex default model, or enter a model name.</p>}
+              {isCodexCli && <p className="text-[#665f54]">Use “default”, or a model your ChatGPT plan includes, e.g. “gpt-6.2-sol”. If the default isn't available to ChatGPT accounts, AgentHub switches automatically.</p>}
               {isClaude && <p className="text-[#665f54]">Use “default”, or “sonnet”, “opus” or “haiku”.</p>}
               <datalist id="available-model-ids">
                 {pingResult?.modelIds?.map(id => <option key={id} value={id} />)}

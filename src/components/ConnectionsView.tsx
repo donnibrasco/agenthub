@@ -134,7 +134,7 @@ function AddComputerDialog({ onClose, onConnected }: { onClose: () => void; onCo
   );
 }
 
-function AgentRow({ agent, label, onRevoke }: { agent: NeuroAgent; label: string; onRevoke: () => void }) {
+function AgentRow({ agent, label, onRevoke, onManage }: { agent: NeuroAgent; label: string; onRevoke: () => void; onManage?: () => void }) {
   const added = agent.createdAt ? dateFormat.format(Date.parse(agent.createdAt)) : agent.date;
   const used = agent.lastPingAt && !Number.isNaN(Date.parse(agent.lastPingAt)) ? `Last used ${ago(agent.lastPingAt)}` : 'Never used';
   const inUse = agent.tokens > 0 || agent.status === 'Active';
@@ -146,6 +146,7 @@ function AgentRow({ agent, label, onRevoke }: { agent: NeuroAgent; label: string
         <p className="truncate text-xs text-[#8a8478]">{label} · {agent.model || 'default'} · Added {added} · {used}</p>
       </div>
       <Pill tone={inUse ? 'ok' : 'muted'}>{inUse ? 'In use' : 'Not used yet'}</Pill>
+      {onManage && <button type="button" onClick={onManage} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-[#4b4941] transition hover:bg-[#ede9e0]">Manage</button>}
       <button type="button" onClick={onRevoke} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-[#665f54] transition hover:bg-[#f9ece4] hover:text-[#922d1d]">Revoke</button>
     </li>
   );
@@ -360,7 +361,7 @@ export function ConnectionsView({ onNewChat }: { onNewChat: () => void }) {
                       </div>
                       {linked.length > 0 && (
                         <ul className="divide-y divide-[#f2eee6] border-t border-[#f2eee6] bg-[#fffdfa] pr-4">
-                          {linked.map(agent => <AgentRow key={agent.id} agent={agent} label={harness.name} onRevoke={() => askRevoke(agent)} />)}
+                          {linked.map(agent => <AgentRow key={agent.id} agent={agent} label={harness.name} onRevoke={() => askRevoke(agent)} onManage={() => { setEditingModel(agent); setIsConnectModalOpen(true); }} />)}
                         </ul>
                       )}
                     </li>

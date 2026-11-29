@@ -24,6 +24,8 @@ fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh
 case "$1" in --version) echo "codex-cli 0.171.0"; exit 0;; login) echo "Logged in using ChatGPT"; exit 0;; esac
 { echo "ARGS: $*"; echo "STDIN: $(cat)"; env; } > "${dir}/codex-run.txt"
+# Like a ChatGPT sign-in whose default model isn't allowed: only the fallback model works.
+case "$*" in *"-m gpt-6.2-sol"*) ;; *) echo '{"type":"error","message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account."}'; exit 1;; esac
 echo '{"type":"item.completed","item":{"id":"r","type":"reasoning","text":"Checking"}}'
 echo '{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"Hello from **this computer**"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":5}}'
@@ -92,8 +94,9 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
     assert.equal(codex.ok, true, codex.error);
     assert.equal(codex.output, 'Hello from **this computer**');
     assert.deepEqual(codex.steps, [{ kind: 'thinking', text: 'Checking' }]);
+    assert.equal(codex.switchedModel, 'gpt-6.2-sol', 'retried with the ChatGPT-compatible model');
     const codexSeen = fs.readFileSync(path.join(dir, 'codex-run.txt'), 'utf8');
-    assert.match(codexSeen, /ARGS: --search exec --skip-git-repo-check --ephemeral --sandbox read-only/);
+    assert.match(codexSeen, /ARGS: --search exec --skip-git-repo-check --ephemeral --sandbox read-only.* -m gpt-6\.2-sol -/);
     assert.match(codexSeen, /STDIN: Say hi/);
     assert.doesNotMatch(codexSeen, /server-secret-value/, 'server secrets never reach the computer');
 

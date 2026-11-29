@@ -26,6 +26,8 @@ export interface PromptRunResult {
   error?: string;
   /** Visible work before the answer (Codex only). */
   steps?: AgentStep[];
+  /** Set when the run only worked with a different model, which the agent should use from now on. */
+  switchedModel?: string;
 }
 
 function modelApiBase(endpointUrl: string, provider: string): string {

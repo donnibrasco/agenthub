@@ -265,6 +265,10 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
     });
     signal?.throwIfAborted();
 
+    if (runResult.ok && runResult.switchedModel) {
+      db.db.prepare('UPDATE connected_models SET model = ? WHERE id = ?').run(runResult.switchedModel, row.id);
+      row.model = runResult.switchedModel;
+    }
     if (runResult.ok) {
       db.db
         .prepare(`UPDATE connected_models SET tokens = tokens + ?, latency_ms = ?, status = ?, last_ping_at = ?

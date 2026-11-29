@@ -17,6 +17,8 @@ export function configureLocalAgents(deviceHub: DeviceHub) {
 }
 
 const HARNESS_NAME: Record<Harness, string> = { codex: 'Codex', claude: 'Claude Code' };
+/** Codex's error when its model isn't available to a ChatGPT sign-in. */
+export const CHATGPT_MODEL_ERROR = /model is not supported when using Codex with a ChatGPT account/i;
 
 function resolve(provider: string, endpointUrl: string) {
   const harness: Harness = isClaudeCodeProvider(provider) ? 'claude' : 'codex';
@@ -88,22 +90,29 @@ export async function runLocalAgent(opts: {
   const { harness, device } = resolve(opts.provider, opts.endpointUrl);
 
   const { files, appendix } = filesForRun(opts.attachments ?? [], harness);
-  const collector = harness === 'claude' ? createClaudeCollector() : createCodexCollector();
-  const { done } = hub!.send(device!.id, 'run', {
-    harness,
-    model: opts.modelId.trim() || 'default',
-    prompt: opts.promptText + appendix,
-    files,
-  }, {
-    signal: opts.signal,
-    onOutput: chunk => { if (collector.push(chunk)) opts.onSteps?.(collector.steps()); },
-  });
-  const result = await done;
-  opts.signal?.throwIfAborted();
-  const parsed = collector.finish();
-  if (!parsed.text.trim()) {
-    const raw = parsed.error || result.error || result.stderr || '';
-    return failed(harness === 'claude' ? claudeFriendlyError(raw) : codexFriendlyError(raw));
+
+  const attempt = async (model: string) => {
+    const collector = harness === 'claude' ? createClaudeCollector() : createCodexCollector();
+    const { done } = hub!.send(device!.id, 'run', { harness, model, prompt: opts.promptText + appendix, files }, {
+      signal: opts.signal,
+      onOutput: chunk => { if (collector.push(chunk)) opts.onSteps?.(collector.steps()); },
+    });
+    const result = await done;
+    opts.signal?.throwIfAborted();
+    const parsed = collector.finish();
+    return { parsed, rawError: parsed.error || result.error || result.stderr || '' };
+  };
+
+  const model = opts.modelId.trim() || 'default';
+  let { parsed, rawError } = await attempt(model);
+  let switchedModel: string | undefined;
+  // Codex's default model may not be available to ChatGPT sign-ins (e.g. "gpt-5.5"). Retry once with
+  // the model this workspace uses for ChatGPT accounts, and remember it for the agent if it works.
+  const fallback = process.env.CODEX_MODEL?.trim() || 'gpt-6.2-sol';
+  if (harness === 'codex' && !parsed.text.trim() && CHATGPT_MODEL_ERROR.test(rawError) && model !== fallback) {
+    ({ parsed, rawError } = await attempt(fallback));
+    if (parsed.text.trim()) switchedModel = fallback;
   }
-  return { ok: true, liveUpstream: true, output: parsed.text, steps: parsed.steps, tokensUsed: parsed.tokens, latencyMs: Math.max(1, Date.now() - start) };
+  if (!parsed.text.trim()) return failed(harness === 'claude' ? claudeFriendlyError(rawError) : codexFriendlyError(rawError));
+  return { ok: true, liveUpstream: true, output: parsed.text, steps: parsed.steps, tokensUsed: parsed.tokens, latencyMs: Math.max(1, Date.now() - start), switchedModel };
 }

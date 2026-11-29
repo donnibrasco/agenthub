@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 const IS_WINDOWS = process.platform === 'win32';
 const MAX_RUNS = 2;
 const PACKAGES = { codex: '@openai/codex', claude: '@anthropic-ai/claude-code' };
@@ -103,9 +103,32 @@ export function startConnector(options) {
     return { hostname: os.hostname(), platform, connectorVersion: VERSION, client: options.client ?? 'terminal', node: npm ? process.versions.node : undefined, npm, harnesses };
   }
 
+  // ── Local model apps (Ollama, LM Studio, llama.cpp server) on this computer ──
+  const RUNTIME_PORTS = (process.env.AGENTHUB_LOCAL_PORTS || '11434,1234,8080,8033').split(',').map(Number).filter(p => p > 0 && p < 65536);
+  const RUNTIME_NAMES = { 11434: 'Ollama', 1234: 'LM Studio', 8080: 'llama.cpp server', 8033: 'llama.cpp server' };
+  let runtimes = [];
+
+  async function detectRuntimes() {
+    const found = await Promise.all(RUNTIME_PORTS.map(async port => {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/v1/models`, { signal: AbortSignal.timeout(1500) });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const models = (Array.isArray(data?.data) ? data.data : []).map(m => String(m?.id || '')).filter(Boolean).slice(0, 200);
+        const name = RUNTIME_NAMES[port] || `Local model server (port ${port})`;
+        const canDownload = port === 11434 && run('ollama', ['--version'], 5000).ok;
+        return { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, port, models, canDownload };
+      } catch {
+        return null;
+      }
+    }));
+    runtimes = found.filter(Boolean);
+    return runtimes;
+  }
+
   async function report() {
     try {
-      const detected = detect();
+      const detected = { ...detect(), runtimes: await detectRuntimes() };
       await api('POST', '/api/connector/report', { ...detected, activity });
       options.onStatus?.({ state: 'online', report: detected });
     } catch (error) {
@@ -163,6 +186,79 @@ export function startConnector(options) {
     }
   }
 
+  /** Chats with a local model through its app on this computer (only ports this connector found). */
+  async function runLocalModel(command) {
+    const { port, model, prompt, files = [] } = command.payload;
+    if (!runtimes.some(r => r.port === port)) await detectRuntimes();
+    const runtime = runtimes.find(r => r.port === port);
+    if (!runtime) throw new Error('That local model app is not running on this computer.');
+    if (typeof model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,159}$/.test(model) || typeof prompt !== 'string') throw new Error('Unknown local model.');
+
+    const images = [];
+    for (const file of files) {
+      if (file.kind !== 'image') continue;
+      const res = await api('GET', `/api/connector/commands/${command.id}/files/${encodeURIComponent(file.id)}`);
+      if (res.ok) images.push(`data:${res.headers.get('content-type')?.startsWith('image/') ? res.headers.get('content-type') : 'image/png'};base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`);
+    }
+    const content = images.length ? [{ type: 'text', text: prompt }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] : prompt;
+
+    log(`Running ${model} on ${runtime.name}…`);
+    const controller = new AbortController();
+    running.set(command.id, { kill: () => controller.abort() });
+    let pending = '';
+    const emit = event => { pending += `${JSON.stringify(event)}\n`; };
+    const flush = async () => {
+      if (!pending) return;
+      const chunk = pending;
+      pending = '';
+      await api('POST', `/api/connector/commands/${command.id}/output`, { chunk }).catch(() => {});
+    };
+    const timer = setInterval(() => { void flush(); }, 400);
+    const limit = setTimeout(() => controller.abort(), 10 * 60_000); // works on Node 18+
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content }], stream: true, stream_options: { include_usage: true } }),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        const text = (await res.text().catch(() => '')).slice(0, 400);
+        emit({ type: 'error', message: `${runtime.name} answered ${res.status}${text ? `: ${text}` : ''}` });
+        return { exitCode: 1 };
+      }
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for await (const part of res.body) {
+        buffer += decoder.decode(part, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          const data = line.trim().replace(/^data:\s*/, '');
+          if (!data || data === '[DONE]' || !data.startsWith('{')) continue;
+          let event;
+          try { event = JSON.parse(data); } catch { continue; }
+          const delta = event.choices?.[0]?.delta ?? {};
+          if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) emit({ type: 'reasoning', text: delta.reasoning_content });
+          else if (typeof delta.reasoning === 'string' && delta.reasoning) emit({ type: 'reasoning', text: delta.reasoning });
+          if (typeof delta.content === 'string' && delta.content) emit({ type: 'delta', text: delta.content });
+          if (event.usage) emit({ type: 'done', usage: event.usage });
+          if (event.error) emit({ type: 'error', message: String(event.error.message || event.error) });
+        }
+      }
+      log(`${model} finished.`);
+      return { exitCode: 0 };
+    } catch (error) {
+      emit({ type: 'error', message: controller.signal.aborted ? 'Cancelled.' : `Couldn't reach ${runtime.name}: ${error.message}` });
+      return { exitCode: 1 };
+    } finally {
+      clearInterval(timer);
+      clearTimeout(limit);
+      await flush();
+      running.delete(command.id);
+    }
+  }
+
   /** The fixed install/sign-in commands. Nothing here comes from the server. */
   /**
    * The fixed install/sign-in commands. Nothing here comes from the server.
@@ -205,8 +301,18 @@ export function startConnector(options) {
     const harness = payload.harness;
     let result = { exitCode: 0 };
     try {
-      if (type === 'run') {
+      if (type === 'run' && payload.harness === 'local') {
+        result = await runLocalModel(command);
+      } else if (type === 'run') {
         result = await runJob(command);
+      } else if (type === 'pull' && typeof payload.model === 'string' && /^[a-z0-9][a-z0-9._:/-]{0,119}$/i.test(payload.model)) {
+        const job = { kind: 'pull', harness: 'local', cmd: 'ollama', args: ['pull', payload.model], shell: false, title: `Downloading ${payload.model}` };
+        activity = job.title;
+        void report();
+        const outcome = options.interactive ? await options.interactive(job) : null;
+        const code = typeof outcome === 'number' || outcome === null ? outcome : outcome.exitCode;
+        const detail = outcome && typeof outcome === 'object' && outcome.detail ? `: ${outcome.detail}` : '.';
+        result = { exitCode: code, error: code === 0 ? undefined : `Downloading ${payload.model} failed${detail}` };
       } else if (type === 'cancel') {
         running.get(payload.commandId)?.kill();
         return;

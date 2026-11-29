@@ -19,7 +19,7 @@ type ModelUpdateInput = Partial<ModelConnectionPayload> & {
   score?: number;
   userVote?: 'up' | 'down' | null;
 };
-type JobInput = Partial<NeuroJob> & { logMessage?: string; logLevel?: string; attachmentIds?: unknown };
+type JobInput = Partial<NeuroJob> & { logMessage?: string; logLevel?: string; attachmentIds?: unknown; modelOverride?: unknown };
 
 function endpointOrigin(endpoint: string) {
   try { return new URL(endpoint).origin; } catch { return endpoint; }
@@ -242,7 +242,7 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
     };
   }
 
-  async function runModel(id: string, promptText: string, signal?: AbortSignal, onSteps?: (steps: AgentStep[]) => void, attachments?: AgentAttachment[]) {
+  async function runModel(id: string, promptText: string, signal?: AbortSignal, onSteps?: (steps: AgentStep[]) => void, attachments?: AgentAttachment[], modelOverride?: string) {
     const row = db.getModelRow(id);
     if (!row) {
       throw new WorkspaceActionError(404, 'Model not found');
@@ -256,7 +256,7 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
     const runResult = await runPromptAgainstModel({
       endpointUrl: row.endpoint_url,
       provider: row.provider,
-      modelId: row.model,
+      modelId: modelOverride?.trim() || row.model,
       promptText,
       authToken: token || undefined,
       signal,
@@ -265,7 +265,7 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
     });
     signal?.throwIfAborted();
 
-    if (runResult.ok && runResult.switchedModel) {
+    if (runResult.ok && runResult.switchedModel && !modelOverride?.trim()) {
       db.db.prepare('UPDATE connected_models SET model = ? WHERE id = ?').run(runResult.switchedModel, row.id);
       row.model = runResult.switchedModel;
     }
@@ -332,6 +332,9 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
       );
 
     linkAttachments(db, id, b.attachmentIds);
+    // The model picked in New chat (otherwise the agent's own model is used).
+    const model = typeof b.modelOverride === 'string' ? b.modelOverride.trim().slice(0, 120) : '';
+    if (model && /^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(model)) db.db.prepare('UPDATE jobs SET model_override = ? WHERE id = ?').run(model, id);
     if (assignedType === 'agent' && b.assignedToId) {
       db.db.prepare('UPDATE connected_models SET status = ? WHERE id = ?').run('Active', String(b.assignedToId));
     }
@@ -414,7 +417,7 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
     liveSteps.set(id, []);
     try {
       db.db.prepare("UPDATE jobs SET status = 'in_progress', progress_percent = 0 WHERE id = ?").run(id);
-      const reply = await runModel(agent.id, prompt, undefined, steps => liveSteps.set(id, steps), listJobAttachments(db, id));
+      const reply = await runModel(agent.id, prompt, undefined, steps => liveSteps.set(id, steps), listJobAttachments(db, id), job.modelOverride);
       if (!reply.ok) throw new WorkspaceActionError(502, reply.error || 'The agent returned no reply.');
       const now = new Date().toISOString();
       const append = db.db.prepare("UPDATE jobs SET logs_json = json_insert(logs_json, '$[#]', json(?)) WHERE id = ?");

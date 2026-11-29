@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MouseEventHandler } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEventHandler } from 'react';
 import { isRunnableAgent } from '../lib/modelConnection';
 import { submitOnEnter } from '../lib/submitOnEnter';
+import { listDevices, type Device } from '../lib/devices';
+import { isLocalAgentProvider, parseLocalAgentEndpoint, parseLocalModelPort } from '../lib/modelConnection';
 import { ArrowRight, Bot, Code2, FileText, ListChecks, MessageSquare, Paperclip, Search, Upload } from 'lucide-react';
 import { AttachmentTray, useAttachments } from './AttachmentTray';
-import { useNeuro, type NeuroJob } from '../context/NeuroContext';
+import { useNeuro, type NeuroAgent, type NeuroJob } from '../context/NeuroContext';
 
 const ideas = [
   { icon: Search, title: 'Research and compare', prompt: 'Compare the available options and summarize the trade-offs in a table.' },
@@ -12,6 +14,28 @@ const ideas = [
   { icon: Code2, title: 'Build a small tool', prompt: 'Design a small tool and explain how to implement it.' },
 ];
 const categories: NeuroJob['category'][] = ['Engineering', 'Communication', 'Design', 'Search', 'DataOps'];
+
+const OTHER = '__other__';
+
+/** Models to offer for an agent in New chat (its own model first). */
+function modelChoicesFor(agent: NeuroAgent | undefined, devices: Device[]): { value: string; label: string }[] {
+  if (!agent) return [];
+  let options: { value: string; label: string }[];
+  if (agent.provider === 'Codex CLI') {
+    options = [{ value: 'default', label: 'Codex default' }, { value: 'gpt-6.2-sol', label: 'gpt-6.2-sol (ChatGPT plans)' }];
+  } else if (agent.provider === 'Claude Code') {
+    options = [{ value: 'default', label: 'Claude default' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'haiku', label: 'Haiku (fastest)' }];
+  } else if (agent.provider === 'Local model') {
+    const deviceId = parseLocalAgentEndpoint(agent.endpointUrl || '');
+    const port = parseLocalModelPort(agent.endpointUrl || '');
+    const runtime = devices.find(d => d.id === deviceId)?.report.runtimes?.find(r => r.port === port);
+    options = (runtime?.models ?? []).map(m => ({ value: m, label: m }));
+  } else {
+    options = [];
+  }
+  if (agent.model && !options.some(o => o.value === agent.model)) options.unshift({ value: agent.model, label: agent.model });
+  return options;
+}
 
 export function NewJobView({ onStarted, onAskCodex }: {
   onStarted: (id: string, run: boolean) => void;
@@ -30,7 +54,17 @@ export function NewJobView({ onStarted, onAskCodex }: {
   const attachments = useAttachments();
   const hasContent = Boolean(draft.trim() || attachments.readyIds.length);
   const agent = agents.find(item => item.id === selected);
-  const connected = agents.filter(isRunnableAgent);
+  const [modelChoice, setModelChoice] = useState('');
+  const [customModel, setCustomModel] = useState('');
+  const [devices, setDevices] = useState<Device[]>([]);
+  // Local models can switch to another model on the same computer, so load what each computer has.
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
+  useEffect(() => { if (agents.some(a => isLocalAgentProvider(a.provider))) listDevices().then(list => { setDevices(list); setDevicesLoaded(true); }).catch(() => {}); }, [agents]);
+  const modelOptions = useMemo(() => modelChoicesFor(agent, devices), [agent, devices]);
+  useEffect(() => { setModelChoice(agent?.model || 'default'); setCustomModel(''); }, [agent?.id, agent?.model]);
+  const chosenModel = modelChoice === OTHER ? customModel.trim() : modelChoice;
+  // Agents on a computer that was removed can't run, so they aren't offered.
+  const connected = agents.filter(a => isRunnableAgent(a) && (!devicesLoaded || !isLocalAgentProvider(a.provider) || devices.some(d => d.id === parseLocalAgentEndpoint(a.endpointUrl || ''))));
 
   async function start(event: FormEvent) {
     event.preventDefault();
@@ -47,6 +81,7 @@ export function NewJobView({ onStarted, onAskCodex }: {
         assignedType: agent ? 'agent' : 'unassigned',
         assignedToId: agent?.id,
         assignedToName: agent?.name,
+        modelOverride: agent && chosenModel && chosenModel !== agent.model ? chosenModel : undefined,
         attachmentIds: attachments.readyIds,
       });
       if (!id) throw new Error('Could not create the job. Try again.');
@@ -95,8 +130,20 @@ export function NewJobView({ onStarted, onAskCodex }: {
               Assign later
             </label>
           </div>
-          {agent ? <p className="text-xs text-[#665f54]">{[agent.provider, agent.model].filter(Boolean).join(' · ')}</p> :
-            <p className="text-xs text-[#665f54]">The job will be saved to your queue.</p>}
+          {agent ? (
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
+              <label htmlFor="job-model" className="text-[#665f54]">Model</label>
+              <select id="job-model" className="workspace-input min-h-8 py-1" value={modelChoice} onChange={event => setModelChoice(event.target.value)}>
+                {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                <option value={OTHER}>Other…</option>
+              </select>
+              {modelChoice === OTHER && (
+                <input aria-label="Model name" value={customModel} onChange={event => setCustomModel(event.target.value)} placeholder="Model name" spellCheck={false}
+                  className="workspace-input min-h-8 w-48 py-1 font-mono text-sm" />
+              )}
+              <span className="text-xs text-[#8a8478]">{agent.provider === 'OpenAI-Compatible' ? 'OpenAI / Compatible' : agent.provider}</span>
+            </div>
+          ) : <p className="text-xs text-[#665f54]">The job will be saved to your queue.</p>}
         </fieldset>
         {error && <p role="alert" className="text-sm text-[#922d1d]">{error}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e7e2d9] pt-3">

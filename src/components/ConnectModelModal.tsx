@@ -27,6 +27,7 @@ import {
 const PROVIDER_DEFAULTS: Record<ModelProvider, { runtime: ModelRuntime; baseUrl: string; modelId?: string }> = {
   'Codex CLI': { runtime: 'Local Workstation', baseUrl: '', modelId: 'default' },
   'Claude Code': { runtime: 'Local Workstation', baseUrl: '', modelId: 'default' },
+  'Local model': { runtime: 'Local Workstation', baseUrl: '' },
   Hermes: { runtime: 'Self-Hosted Server', baseUrl: 'http://127.0.0.1:8642/v1', modelId: 'hermes-agent' },
   OpenClaw: { runtime: 'Self-Hosted Server', baseUrl: 'http://127.0.0.1:18789/v1', modelId: 'openclaw/default' },
   Ollama: { runtime: 'Local Workstation', baseUrl: 'http://localhost:11434' },
@@ -330,7 +331,7 @@ export function ConnectModelModal() {
           <div className={`grid grid-cols-1 gap-3 ${isLocal ? '' : 'sm:grid-cols-2'}`}>
             <div className="space-y-1.5">
               <label htmlFor="model-conn-id" className="font-semibold text-[#4b4941] block">
-                {isCodexCli ? 'Codex model' : isClaude ? 'Claude model' : isAgentGatewayProvider(provider) ? 'Target Agent ID *' : 'Target Model ID *'}
+                {isCodexCli ? 'Codex model' : isClaude ? 'Claude model' : provider === 'Local model' ? 'Local model name' : isAgentGatewayProvider(provider) ? 'Target Agent ID *' : 'Target Model ID *'}
               </label>
               <input
                 id="model-conn-id"

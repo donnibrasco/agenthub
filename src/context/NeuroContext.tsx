@@ -83,6 +83,8 @@ export interface JobLog {
 export interface NeuroJob {
   id: string;
   attachments?: JobAttachment[];
+  /** The model picked for this job in New chat (otherwise the agent's own). */
+  modelOverride?: string;
   title: string;
   description: string;
   status: 'queued' | 'in_progress' | 'completed' | 'failed' | 'paused';
@@ -161,7 +163,7 @@ interface NeuroContextType {
   assignJob: (jobId: string, assignedType: 'agent' | 'user', targetId: string, targetName: string) => Promise<void>;
   autoAssignJobToIdleAgent: (jobId: string) => Promise<{ success: boolean; agentName?: string }>;
   autoAssignAllQueuedJobs: () => Promise<number>;
-  createJob: (jobData: Partial<NeuroJob> & { attachmentIds?: string[] }) => Promise<string | undefined>;
+  createJob: (jobData: Partial<NeuroJob> & { attachmentIds?: string[]; modelOverride?: string }) => Promise<string | undefined>;
   sendJobMessage: (jobId: string, message?: string) => Promise<void>;
   updateJobStatus: (jobId: string, status: NeuroJob['status']) => Promise<void>;
   frictionSignals: FrictionSignal[];
@@ -451,7 +453,7 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
     return Number(data.assignedCount || 0);
   };
 
-  const createJob = async (jobData: Partial<NeuroJob> & { attachmentIds?: string[] }) => {
+  const createJob = async (jobData: Partial<NeuroJob> & { attachmentIds?: string[]; modelOverride?: string }) => {
     const res = await workspaceFetch('/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

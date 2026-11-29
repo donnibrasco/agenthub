@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, ArrowUpCircle, Bot, Check, CheckCircle2, Copy, KeyRound, Laptop, Loader2, Plug, Plus, RefreshCw, Sparkles, SquareTerminal, X } from 'lucide-react';
 import { useNeuro, type NeuroAgent } from '../context/NeuroContext';
-import { desktopBridge, deviceAction, isNewer, listDevices, pairDevice, removeDevice, setupCommands, type Device, type Harness } from '../lib/devices';
-import { isLocalAgentProvider, localAgentEndpoint, parseLocalAgentEndpoint, type ModelProvider } from '../lib/modelConnection';
+import { desktopBridge, deviceAction, isNewer, listDevices, pairDevice, pullModel, removeDevice, setupCommands, type Device, type Harness, type LocalRuntime } from '../lib/devices';
+import { LocalModels } from './LocalModels';
+import { isLocalAgentProvider, localAgentEndpoint, localModelEndpoint, parseLocalAgentEndpoint, type ModelProvider } from '../lib/modelConnection';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import { copyText } from './Markdown';
 
@@ -158,7 +159,7 @@ function harnessState(device: Device, harness: Harness, busyKey: string | null) 
   const name = HARNESSES.find(h => h.id === harness)!.name;
   const running = device.actions?.[harness]?.status === 'running';
   if (busyKey === `${device.id}:${harness}` || running || activity.includes(name)) {
-    const verb = { install: 'Installing…', update: 'Updating…', login: 'Signing in…', check: 'Checking…' }[device.actions?.[harness]?.action ?? 'install'];
+    const verb = { install: 'Installing…', update: 'Updating…', login: 'Signing in…', check: 'Checking…', pull: 'Downloading…' }[device.actions?.[harness]?.action ?? 'install'];
     return { tone: 'busy' as Tone, label: activity.includes(name) ? `${activity}…` : verb, action: null };
   }
   if (!device.online) return { tone: 'muted' as Tone, label: 'Computer offline', action: null };
@@ -241,6 +242,29 @@ export function ConnectionsView({ onNewChat }: { onNewChat: () => void }) {
     } catch (err) {
       setBusyKey(null);
       setNotice(err instanceof Error ? err.message : 'That did not work.');
+    }
+  }
+
+  async function addLocalModel(device: Device, runtime: LocalRuntime, model: string) {
+    try {
+      await connectModel({
+        name: `${model} on ${device.name}`, provider: 'Local model', modelId: model,
+        endpointUrl: localModelEndpoint(device.id, runtime.port), runtime: 'Local Workstation', category: 'Engineering',
+        description: `${model} running in ${runtime.name} on ${device.name}.`,
+      });
+      setNotice(`${model} on ${device.name} is ready. Pick it in New chat.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not add the model.');
+    }
+  }
+
+  async function downloadModel(device: Device, model: string) {
+    try {
+      await pullModel(device.id, model);
+      setNotice(`Downloading ${model} on ${device.name}. This can take a few minutes; it appears below when it's done.`);
+      await refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not start the download.');
     }
   }
 
@@ -367,6 +391,12 @@ export function ConnectionsView({ onNewChat }: { onNewChat: () => void }) {
                     </li>
                   );
                 })}
+                <LocalModels device={device}
+                  agents={localAgents.filter(a => a.provider === 'Local model' && parseLocalAgentEndpoint(a.endpointUrl || '') === device.id)}
+                  onAdd={(runtime, model) => void addLocalModel(device, runtime, model)}
+                  onManage={agent => { setEditingModel(agent); setIsConnectModalOpen(true); }}
+                  onRevoke={askRevoke}
+                  onPull={model => void downloadModel(device, model)} />
               </ul>
             )}
           </article>
@@ -374,7 +404,7 @@ export function ConnectionsView({ onNewChat }: { onNewChat: () => void }) {
         {orphanAgents.length > 0 && (
           <div className="workspace-card">
             <p className="border-b border-[#efebe3] px-4 py-3 text-sm text-[#665f54]">These agents aren't linked to a computer any more (older setup). Revoke them and add them again from a computer above.</p>
-            <ul className="divide-y divide-[#f2eee6] pr-4">{orphanAgents.map(agent => <AgentRow key={agent.id} agent={agent} label={agent.provider === 'Claude Code' ? 'Claude Code' : 'Codex'} onRevoke={() => askRevoke(agent)} />)}</ul>
+            <ul className="divide-y divide-[#f2eee6] pr-4">{orphanAgents.map(agent => <AgentRow key={agent.id} agent={agent} label={agent.provider === 'Claude Code' ? 'Claude Code' : agent.provider === 'Local model' ? 'Local model' : 'Codex'} onRevoke={() => askRevoke(agent)} />)}</ul>
           </div>
         )}
       </section>

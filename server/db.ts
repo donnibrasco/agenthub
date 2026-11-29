@@ -193,6 +193,8 @@ export class NeuroDatabase {
         submitted_at TEXT NOT NULL
       );
     `);
+    // Added later: the model picked for a job in New chat.
+    try { this.db.exec('ALTER TABLE jobs ADD COLUMN model_override TEXT'); } catch { /* column exists */ }
   }
 
   public getSetting(key: string): string | null {
@@ -362,6 +364,7 @@ export class NeuroDatabase {
       payloadSpec: r.payload_spec ? String(r.payload_spec) : undefined,
       outputSummary: r.output_summary ? String(r.output_summary) : undefined,
       logs: JSON.parse(String(r.logs_json || '[]')),
+      modelOverride: r.model_override ? String(r.model_override) : undefined,
     }));
   }
 

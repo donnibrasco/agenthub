@@ -16,9 +16,9 @@ export interface Device {
   lastSeenAt: string | null;
   online: boolean;
   paired: boolean;
-  report: { node?: string; activity?: string; harnesses?: Partial<Record<Harness, HarnessReport>> };
+  report: { node?: string; activity?: string; harnesses?: Partial<Record<Harness, HarnessReport>>; runtimes?: LocalRuntime[] };
   /** Latest Install / Update / Sign in request per CLI, with its result. */
-  actions?: Partial<Record<Harness, { action: 'install' | 'update' | 'login' | 'check'; status: 'running' | 'done' | 'failed'; error?: string; startedAt: string; finishedAt?: string }>>;
+  actions?: Partial<Record<Harness | 'local', { action: 'install' | 'update' | 'login' | 'check' | 'pull'; model?: string; status: 'running' | 'done' | 'failed'; error?: string; startedAt: string; finishedAt?: string }>>;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,6 +33,18 @@ export const pairDevice = () => call<{ deviceId: string; key: string }>('/api/de
 export const removeDevice = (id: string) => call(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const deviceAction = (id: string, action: 'install' | 'update' | 'login' | 'check', harness?: Harness) =>
   call(`/api/devices/${encodeURIComponent(id)}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, harness }) });
+/** Downloads a model with Ollama on that computer. */
+export const pullModel = (id: string, model: string) =>
+  call(`/api/devices/${encodeURIComponent(id)}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pull', model }) });
+
+/** A local model app (Ollama, LM Studio, llama.cpp server) running on a computer. */
+export interface LocalRuntime {
+  id: string;
+  name: string;
+  port: number;
+  models: string[];
+  canDownload?: boolean;
+}
 
 /** Simple dotted-version comparison: is `latest` newer than `current`? */
 export function isNewer(latest?: string, current?: string) {

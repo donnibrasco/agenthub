@@ -10,7 +10,9 @@ import type { NeuroDatabase } from './db.ts';
  */
 
 export type Harness = 'codex' | 'claude';
-export type DeviceAction = 'install' | 'update' | 'login' | 'check';
+export type DeviceAction = 'install' | 'update' | 'login' | 'check' | 'pull';
+/** Model names Ollama can download, e.g. "llama3.2", "qwen3:8b", "hf.co/org/repo:Q4_K_M". */
+export const MODEL_NAME = /^[a-z0-9][a-z0-9._:/-]{0,119}$/i;
 
 export interface HarnessReport {
   installed: boolean;
@@ -26,12 +28,25 @@ export interface DeviceReport {
   connectorVersion?: string;
   node?: string;
   harnesses?: Partial<Record<Harness, HarnessReport>>;
+  /** Local model apps found on the computer (Ollama, LM Studio, llama.cpp server). */
+  runtimes?: LocalRuntime[];
   activity?: string;
+}
+
+export interface LocalRuntime {
+  id: string;
+  name: string;
+  port: number;
+  models: string[];
+  /** Ollama: AgentHub can download models with `ollama pull`. */
+  canDownload?: boolean;
 }
 
 /** The latest Install / Update / Sign in request for one CLI on one computer. */
 export interface ActionState {
   action: DeviceAction;
+  /** For downloads: which model. */
+  model?: string;
   status: 'running' | 'done' | 'failed';
   error?: string;
   startedAt: string;
@@ -39,7 +54,7 @@ export interface ActionState {
 }
 
 export interface Device {
-  actions: Partial<Record<Harness, ActionState>>;
+  actions: Partial<Record<Harness | 'local', ActionState>>;
   id: string;
   name: string;
   platform: string;
@@ -82,7 +97,7 @@ export class DeviceHub {
   private queues = new Map<string, Command[]>();
   private waiters = new Map<string, Response>();
   private commands = new Map<string, Command>();
-  private actions = new Map<string, Partial<Record<Harness, ActionState>>>();
+  private actions = new Map<string, Partial<Record<Harness | 'local', ActionState>>>();
   private db: NeuroDatabase;
 
   constructor(db: NeuroDatabase) {
@@ -148,6 +163,8 @@ export class DeviceHub {
 
   remove(id: string) {
     this.db.db.prepare('DELETE FROM devices WHERE id = ?').run(id);
+    // Its Codex, Claude Code and local model agents can't run anywhere else.
+    this.db.db.prepare("DELETE FROM connected_models WHERE endpoint_url IN (?, ?) OR endpoint_url LIKE ?").run(`codex://${id}`, `claude-code://${id}`, `local://${id}/%`);
     this.actions.delete(id);
     this.waiters.get(id)?.status(401).json({ error: 'This computer was removed from AgentHub.' });
     this.waiters.delete(id);
@@ -303,22 +320,33 @@ export class DeviceHub {
     app.post('/api/devices/:id/actions', (req, res) => {
       const action = req.body?.action as DeviceAction;
       const harness = req.body?.harness as Harness | undefined;
-      if (!['install', 'update', 'login', 'check'].includes(action) || (action !== 'check' && harness !== 'codex' && harness !== 'claude')) {
-        res.status(400).json({ error: 'Unknown action.' });
+      const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+      const valid = action === 'check'
+        || (action === 'pull' && MODEL_NAME.test(model))
+        || (['install', 'update', 'login'].includes(action) && (harness === 'codex' || harness === 'claude'));
+      if (!valid) {
+        res.status(400).json({ error: action === 'pull' ? 'That model name is not valid.' : 'Unknown action.' });
         return;
       }
       const dev = this.get(req.params.id);
       if (!dev) { res.status(404).json({ error: 'Computer not found.' }); return; }
       if (!dev.online) { res.status(409).json({ error: `${dev.name} is offline. Start the AgentHub connector on it first.` }); return; }
-      const { done } = this.send(dev.id, action, harness ? { harness } : {}, { timeoutMs: 15 * 60_000 });
-      if (harness && action !== 'check') {
+      if (action === 'pull' && !dev.report.runtimes?.some(r => r.canDownload)) {
+        res.status(409).json({ error: `Install Ollama on ${dev.name} to download models from AgentHub.` });
+        return;
+      }
+      const payload = action === 'pull' ? { model } : harness ? { harness } : {};
+      // Model downloads can be several GB.
+      const { done } = this.send(dev.id, action, payload, { timeoutMs: action === 'pull' ? 60 * 60_000 : 15 * 60_000 });
+      const key = action === 'pull' ? 'local' : harness;
+      if (key && action !== 'check') {
         const states = this.actions.get(dev.id) ?? {};
-        const state: ActionState = { action, status: 'running', startedAt: new Date().toISOString() };
-        states[harness] = state;
+        const state: ActionState = { action, status: 'running', startedAt: new Date().toISOString(), ...(action === 'pull' ? { model } : {}) };
+        states[key] = state;
         this.actions.set(dev.id, states);
         void done.then(result => {
           // Ignore a result for a request that a newer one replaced.
-          if (this.actions.get(dev.id)?.[harness] !== state) return;
+          if (this.actions.get(dev.id)?.[key] !== state) return;
           state.status = result.exitCode === 0 ? 'done' : 'failed';
           state.error = result.exitCode === 0 ? undefined : (result.error || 'It did not finish.');
           state.finishedAt = new Date().toISOString();

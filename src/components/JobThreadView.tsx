@@ -99,7 +99,7 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e9f0ea] text-[#256457]"><Bot aria-hidden="true" className="size-4" /></span>
           <span className="font-medium">{agent?.name || job.assignedToName || 'Unassigned'}</span>
-          <span className="text-xs text-[#665f54]">{job.category}{Number.isFinite(jobTime) ? ` · ${new Date(jobTime).toLocaleString()}` : ''}</span>
+          <span className="text-xs text-[#665f54]">{job.modelOverride ? `${job.modelOverride} · ` : ''}{job.category}{Number.isFinite(jobTime) ? ` · ${new Date(jobTime).toLocaleString()}` : ''}</span>
           <div className="ml-auto"><JobStatus status={status} /></div>
         </div>
         <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-4xl">{job.title}</h1>

@@ -10,7 +10,8 @@ import { NeuroDatabase } from './db.ts';
 import { DeviceHub } from './devices.ts';
 import { configureLocalAgents } from './localAgents.ts';
 import { runPromptAgainstModel, probeModelEndpoint } from './modelProxy.ts';
-import { localAgentEndpoint } from '../src/lib/modelConnection.ts';
+import { localAgentEndpoint, localModelEndpoint } from '../src/lib/modelConnection.ts';
+import http from 'node:http';
 import { registerAttachmentRoutes, linkAttachments, listJobAttachments } from './attachments.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devices-test-'));
@@ -64,6 +65,25 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
   registerAttachmentRoutes(app, db);
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // A fake local model app (like Ollama / LM Studio / llama.cpp) on this "computer".
+  let lastChat: { model?: string; messages?: { content: unknown }[] } = {};
+  const localApp = http.createServer((req, res) => {
+    if (req.url === '/v1/models') { res.end(JSON.stringify({ data: [{ id: 'bonsai-8b' }, { id: 'qwen3:8b' }] })); return; }
+    let body = '';
+    req.on('data', d => { body += d; });
+    req.on('end', () => {
+      lastChat = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (o: object) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+      send({ choices: [{ delta: { content: '<think>The user says hi.' } }] });
+      send({ choices: [{ delta: { content: '</think>Hello from ' } }] });
+      send({ choices: [{ delta: { content: '**Bonsai**!' } }] });
+      send({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 5 } });
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>(ok => localApp.listen(0, '127.0.0.1', ok));
+  const localPort = (localApp.address() as AddressInfo).port;
   try {
     const { deviceId, key } = (await fetch(`${base}/api/devices`, { method: 'POST' }).then(r => r.json())) as { deviceId: string; key: string };
     assert.match(key, /^ahc_/);
@@ -71,7 +91,7 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
 
     process.env.NEURONEST_SECRET = 'server-secret-value';
     connector = spawn(process.execPath, ['connector/agenthub-connector.mjs', '--server', base, '--key', key], {
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, AGENTHUB_LOCAL_PORTS: String(localPort) }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
     connector.stdout!.on('data', d => { output += d; });
@@ -114,6 +134,25 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
     assert.match(claudeSeen, /STDIN: Summarize[\s\S]*attachments\/notes\.md/);
     assert.equal(fs.existsSync(claudeSeen.match(/PWD: (.*)/)![1]), false, 'job folder deleted');
 
+    // Local models: the connector found the app and its models, and relays a chat to it.
+    const runtime = hub.get(deviceId)!.report.runtimes?.[0];
+    assert.equal(runtime?.port, localPort);
+    assert.deepEqual(runtime?.models, ['bonsai-8b', 'qwen3:8b']);
+    assert.equal(runtime?.canDownload, false, 'no ollama CLI here');
+    const localEndpoint = localModelEndpoint(deviceId, localPort);
+    const local = await runPromptAgainstModel({ endpointUrl: localEndpoint, provider: 'Local model', modelId: 'bonsai-8b', promptText: 'hi' });
+    assert.equal(local.ok, true, local.error);
+    assert.equal(local.output, 'Hello from **Bonsai**!');
+    assert.deepEqual(local.steps, [{ kind: 'thinking', text: 'The user says hi.' }]);
+    assert.equal(local.tokensUsed, 17);
+    assert.equal(lastChat.model, 'bonsai-8b');
+    const missing = await runPromptAgainstModel({ endpointUrl: localEndpoint, provider: 'Local model', modelId: 'llama9', promptText: 'hi' });
+    assert.match(missing.error ?? '', /doesn't have the model "llama9"/);
+    const pull = await fetch(`${base}/api/devices/${deviceId}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pull', model: 'llama3.2' }) });
+    assert.equal(pull.status, 409, 'downloads need Ollama');
+    const badName = await fetch(`${base}/api/devices/${deviceId}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pull', model: 'x; rm -rf /' }) });
+    assert.equal(badName.status, 400);
+
     // A failed install is reported back, not lost.
     const install = await fetch(`${base}/api/devices/${deviceId}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'install', harness: 'codex' }) });
     assert.equal(install.status, 202);
@@ -133,5 +172,6 @@ test('a computer pairs, reports, and runs Codex and Claude jobs through the real
     assert.match(offline.error ?? '', /not linked to a computer/);
   } finally {
     server.close();
+    localApp.close();
   }
 });

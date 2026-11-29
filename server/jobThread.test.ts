@@ -35,6 +35,8 @@ test('job runs preserve the timeline, store replies, and include prior messages 
   assert.match(prompts[1], /Original job: Produce a summary\.[\s\S]+Agent: Summary is ready\.[\s\S]+User follow-up: Make it shorter\./);
   assert.equal(followUp?.consumedTokens, 24);
   assert.deepEqual(followUp.logs.map(log => log.role), [undefined, 'agent', 'user', 'agent']);
+  assert.equal(db.getImprovementsBundle().totalAnalyzedMessages, 2);
+  assert.equal(db.getImprovementsBundle().dailySignalSeries[0]?.messageCount, 2);
 
   workspace.updateJob(jobId, { status: 'paused' });
   await assert.rejects(workspace.runJobMessage(jobId, 'Try again.'), /Resume the job/);

@@ -31,7 +31,7 @@ test('startup drops legacy sample rows and keeps user-created workspace data', (
             'Engineering', '', 'demo.example', '2025-05-25', 'May 25');
         INSERT INTO jobs (id, title, description, status, priority, assigned_type, category, created_at)
           VALUES ('job_1', 'Sample', '', 'queued', 'medium', 'unassigned', 'Engineering', '2025-05-25');
-        INSERT INTO friction_signals VALUES
+        INSERT INTO friction_signals (id, kind, agent_id, agent_name, repository, message, timestamp, day_label, created_at) VALUES
           ('sig_1', 'correction', 'agent_coder', 'Sample', 'demo/repo', 'Seeded', 'May 25', 'May 25', '2025-05-25'),
           ('sig_1767312000000', 'steering', 'agent_coder', 'Sample', 'creativeprocess/core-platform',
             'Pinned demo-model to verify E2EE payload schemas before endpoint commits.', 'Just now', 'Today', '2026-01-02'),
@@ -40,6 +40,7 @@ test('startup drops legacy sample rows and keeps user-created workspace data', (
       `);
       old.recordDailyTelemetry('2026-01-01T01:00:00.000Z', 'correction');
       old.recordDailyTelemetry('2026-01-01T02:00:00.000Z', 'heartbeat');
+      old.db.exec('ALTER TABLE friction_signals DROP COLUMN conversation_id');
     } finally {
       old.db.close();
     }
@@ -55,6 +56,7 @@ test('startup drops legacy sample rows and keeps user-created workspace data', (
         assert.equal(workspace.listActivities().length, 1);
         const improvements = workspace.getImprovementsBundle();
         assert.deepEqual(improvements.frictionSignals.map(signal => signal.id), ['sig_real']);
+        assert.equal(improvements.frictionSignals[0].conversationId, undefined);
         assert.equal(improvements.totalAnalyzedMessages, 2);
         assert.deepEqual(improvements.dailySignalSeries, [{
           dateLabel: '2026-01-01', correctionsPct: 50, steeringPct: 0, frustrationPct: 0, messageCount: 2,

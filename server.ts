@@ -2,19 +2,18 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { installAuth } from './server/auth.ts';
 import { ADMIN_USERNAME, AuthStore } from './server/authStore.ts';
 import { registerCodexChat } from './server/codexChat.ts';
 import { NeuroDatabase } from './server/db.ts';
-import { WorkspaceActionError, workspaceActions, workspaceRoute } from './server/workspaceActions.ts';
+import { workspaceActions, workspaceRoute } from './server/workspaceActions.ts';
 import { registerAttachmentRoutes } from './server/attachments.ts';
 import { DeviceHub } from './server/devices.ts';
 import { localAgentEndpoint } from './src/lib/modelConnection.ts';
 import { DOWNLOAD_FILES, latestDesktopRelease, type DownloadOs } from './server/releases.ts';
 import { configureLocalAgents } from './server/localAgents.ts';
 import { findBestIdleAgent } from './src/lib/jobAssignment.ts';
-import { shouldProposeImprovement } from './src/lib/improvementsEngine.ts';
+import { registerImprovementsRoutes } from './server/improvements.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -57,6 +56,7 @@ async function startServer() {
 
   const publicUrl = new URL(process.env.APP_URL || `http://localhost:${PORT}`);
   installAuth(app, new AuthStore(db.db), publicUrl);
+  registerImprovementsRoutes(app, db);
   app.use(express.json({ limit: '2mb' }));
   registerAttachmentRoutes(app, db);
   registerCodexChat(app, db, workspace, workspaceSecret);
@@ -67,7 +67,6 @@ async function startServer() {
     const jobs = db.listJobs();
     const activities = db.listActivities();
     const improvements = db.getImprovementsBundle();
-    const ingestKey = db.getOrCreateIngestKey();
 
     res.json({
       models,
@@ -77,7 +76,6 @@ async function startServer() {
       teamMembers: [{ id: ADMIN_USERNAME, name: ADMIN_USERNAME, role: 'Workspace administrator' }],
       improvements,
       deployInfo: {
-        ingestKey,
         telemetryPath: '/api/telemetry/events',
         storageMode: 'sqlite',
       },
@@ -158,166 +156,6 @@ async function startServer() {
     }
 
     res.json({ assignedCount, jobs: db.listJobs(), models: db.listModels() });
-  });
-
-  // ── External Agent Telemetry Ingest Webhook ──
-  // External agents (Claude Code hooks, LangGraph/Python workers, Ollama wrappers) POST here
-  app.post('/api/telemetry/events', (req, res) => {
-    const expectedKey = db.getOrCreateIngestKey();
-    const authHeader = String(req.headers.authorization || '');
-    const providedKey = authHeader.replace(/^Bearer\s+/i, '').trim() || String(req.headers['x-ingest-key'] || '').trim();
-
-    if (providedKey !== expectedKey) {
-      res.status(401).json({ error: 'Invalid or missing ingest Bearer key' });
-      return;
-    }
-
-    const body = req.body ?? {};
-    const type = String(body.type || 'heartbeat');
-    const modelId = body.modelId ? String(body.modelId) : null;
-    const modelRow = modelId ? db.getModelRow(modelId) : null;
-    const agentName = String(body.agentName || modelRow?.name || 'External Agent');
-    const repository = String(body.repository || 'workspace/default');
-    const message = String(body.message || '').trim();
-    const tokensUsed = Number(body.tokensUsed || 0);
-    const latencyMs = Number(body.latencyMs || 0);
-    const receivedAt = new Date().toISOString();
-
-    // Increment analyzed messages counter
-    const currentMsgs = Number(db.getSetting('analyzed_messages_count') || '0');
-    db.setSetting('analyzed_messages_count', String(currentMsgs + 1));
-    db.recordDailyTelemetry(receivedAt, type);
-
-    // Update model telemetry if matched
-    if (modelRow) {
-      db.db
-        .prepare('UPDATE connected_models SET tokens = tokens + ?, latency_ms = ?, status = ?, last_ping_at = ? WHERE id = ?')
-        .run(
-          Math.max(0, tokensUsed),
-          latencyMs > 0 ? latencyMs : modelRow.latency_ms,
-          'Active',
-          receivedAt,
-          modelRow.id
-        );
-    }
-
-    let promotedProposal = false;
-
-    if (type === 'correction' || type === 'steering' || type === 'frustration') {
-      const sigId = `sig_${randomUUID()}`;
-      db.db
-        .prepare(`
-          INSERT INTO friction_signals (id, kind, agent_id, agent_name, repository, message, timestamp, day_label, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          sigId,
-          type,
-          modelRow?.id || 'external_agent',
-          agentName,
-          repository,
-          message || `Captured ${type} signal from ${agentName}`,
-          receivedAt,
-          receivedAt.slice(0, 10),
-          receivedAt
-        );
-
-      // Group cluster by kind + repository
-      const clusterId = `cl_${type}_${repository.replace(/[^a-z0-9]/gi, '_')}`;
-      const existingCluster = db.db
-        .prepare('SELECT * FROM signal_clusters WHERE id = ?')
-        .get(clusterId) as Record<string, unknown> | undefined;
-
-      const occurrences = existingCluster ? Number(existingCluster.occurrences) + 1 : 1;
-      const conversations = existingCluster ? Number(existingCluster.conversation_count) + 1 : 1;
-      const ready = shouldProposeImprovement(occurrences, conversations);
-
-      if (existingCluster) {
-        db.db
-          .prepare('UPDATE signal_clusters SET occurrences = ?, conversation_count = ?, status = ? WHERE id = ?')
-          .run(occurrences, conversations, ready ? 'ready' : 'forming', clusterId);
-      } else {
-        db.db
-          .prepare(`
-            INSERT INTO signal_clusters (id, title, kind, occurrences, conversation_count, target_file, model_names_json, status)
-            VALUES (?, ?, ?, 1, 1, 'AGENT_RULES.md', ?, 'forming')
-          `)
-          .run(clusterId, `${type} friction in ${repository}`, type, JSON.stringify([agentName]));
-      }
-
-      if (ready) {
-        const existingProposal = db.db
-          .prepare('SELECT id FROM improvement_proposals WHERE cluster_id = ? AND status = ?')
-          .get(clusterId, 'pending');
-        if (!existingProposal) {
-          promotedProposal = true;
-          db.db
-            .prepare(`
-              INSERT INTO improvement_proposals (
-                id, cluster_id, title, summary, model_id, model_name, repository,
-                target_file, occurrences, conversations, kind, rule_snippet,
-                diff_before, diff_after, status, detected_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, 'AGENT_RULES.md', ?, ?, ?, ?, ?, ?, 'pending', 'Just now')
-            `)
-            .run(
-              `imp_${Date.now()}`,
-              clusterId,
-              `Auto-rule for ${type} signals in ${repository}`,
-              `Triggered by ${occurrences} recorded ${type} events in ${repository}.`,
-              modelRow?.id || 'external_agent',
-              agentName,
-              repository,
-              occurrences,
-              conversations,
-              type,
-              `- Prevent ${type}: ${message.slice(0, 110) || 'follow workspace rule invariants.'}`,
-              '',
-              `+ Prevent ${type}: ${message.slice(0, 110) || 'follow workspace rule invariants.'}`
-            );
-        }
-      }
-    }
-
-    res.status(201).json({
-      ok: true,
-      recordedType: type,
-      promotedProposal,
-    });
-  });
-
-  // ── Improvements UI Endpoints ──
-  app.post('/api/improvements/:id/decision', (req, res) => {
-    const decision = req.body?.decision === 'applied' ? 'applied' : 'dismissed';
-    db.db
-      .prepare('UPDATE improvement_proposals SET status = ? WHERE id = ?')
-      .run(decision, req.params.id);
-    res.json({ improvements: db.getImprovementsBundle() });
-  });
-
-  app.get('/api/improvements', (_req, res) => {
-    res.json({ improvements: db.getImprovementsBundle() });
-  });
-  app.post('/api/improvements/scan', (_req, res) => {
-    res.json({ improvements: db.getImprovementsBundle() });
-  });
-
-  app.post('/api/improvements/reset', (_req, res) => {
-    db.db.prepare('DELETE FROM friction_signals').run();
-    db.db.prepare('DELETE FROM signal_clusters').run();
-    db.db.prepare('DELETE FROM daily_signal_series').run();
-    db.db.prepare("UPDATE improvement_proposals SET status = 'dismissed' WHERE status = 'pending'").run();
-    db.setSetting('analyzed_messages_count', '0');
-    res.json({ improvements: db.getImprovementsBundle() });
-  });
-
-  app.post('/api/improvements/feedback', (req, res) => {
-    const text = String(req.body?.message || '').trim();
-    if (text) {
-      db.db
-        .prepare('INSERT INTO feedback_entries (id, text, submitted_at) VALUES (?, ?, ?)')
-        .run(`fb_${Date.now()}`, text, 'Just now');
-    }
-    res.json({ improvements: db.getImprovementsBundle() });
   });
 
   // ── Frontend Serving (Vite middleware in dev, static dist/ in prod) ──

@@ -1,4 +1,8 @@
-export type SignalKind = 'correction' | 'steering' | 'frustration';
+export const SIGNAL_KINDS = ['correction', 'steering', 'frustration'] as const;
+export type SignalKind = typeof SIGNAL_KINDS[number];
+export const SIGNAL_NOTE_LIMIT = 2000;
+export const IMPROVEMENT_FEEDBACK_LIMIT = 2000;
+export const REPOSITORY_LIMIT = 200;
 
 export interface FrictionSignal {
   id: string;
@@ -9,11 +13,13 @@ export interface FrictionSignal {
   message: string;
   timestamp: string;
   dayLabel: string;
+  conversationId?: string;
 }
 
 export interface SignalCluster {
   id: string;
   title: string;
+  repository?: string;
   kind: SignalKind;
   occurrences: number;
   conversationCount: number;
@@ -30,7 +36,7 @@ export interface ImprovementProposal {
   modelId: string;
   modelName: string;
   repository: string;
-  targetFile: '.cursorrules' | 'CLAUDE.md' | 'AGENT_RULES.md' | 'SYSTEM_PROMPT.md';
+  targetFile: 'AGENTS.md' | '.cursorrules' | 'CLAUDE.md' | 'AGENT_RULES.md' | 'SYSTEM_PROMPT.md';
   occurrences: number;
   conversations: number;
   kind: SignalKind;
@@ -58,11 +64,29 @@ export interface SignalRatesSummary {
   frustrationCount: number;
 }
 
-/**
- * Matches the blume.codes rule:
- * "When your agents record the same friction three times in two conversations,
- * one proposes an improvement here."
- */
+export interface SignalPage {
+  frictionSignals: FrictionSignal[];
+  nextSignalCursor: string | null;
+}
+
+export interface ImprovementsBundle extends SignalPage {
+  baselineId: string;
+  signalClusters: SignalCluster[];
+  improvementProposals: ImprovementProposal[];
+  totalAnalyzedMessages: number;
+  dailySignalSeries: DailySignalPoint[];
+  signalRates: SignalRatesSummary;
+  feedbackLog: Array<{ id: string; text: string; submittedAt: string }>;
+}
+
+export interface JobSignalInput {
+  eventId: string;
+  conversationId: string;
+  repository: string;
+  type: SignalKind;
+  message: string;
+}
+
 export function shouldProposeImprovement(occurrences: number, conversations: number): boolean {
   return occurrences >= 3 && conversations >= 2;
 }
@@ -77,27 +101,20 @@ export function computeSignalRates(
   const correctionsCount = signals.filter(s => s.kind === 'correction').length;
   const steeringCount = signals.filter(s => s.kind === 'steering').length;
   const frustrationCount = signals.filter(s => s.kind === 'frustration').length;
+  return computeSignalRatesFromCounts({ correctionsCount, steeringCount, frustrationCount }, totalMessages);
+}
 
-  if (totalMessages <= 0) {
-    return {
-      correctionsPct: 0,
-      steeringPct: 0,
-      frustrationPct: 0,
-      correctionsCount,
-      steeringCount,
-      frustrationCount,
-    };
-  }
-
-  const toPct = (count: number) => Math.round((count / totalMessages) * 1000) / 10;
+export function computeSignalRatesFromCounts(
+  counts: Pick<SignalRatesSummary, 'correctionsCount' | 'steeringCount' | 'frustrationCount'>,
+  totalMessages: number
+): SignalRatesSummary {
+  const toPct = (count: number) => totalMessages > 0 ? Math.min(100, Math.round((count / totalMessages) * 1000) / 10) : 0;
 
   return {
-    correctionsPct: toPct(correctionsCount),
-    steeringPct: toPct(steeringCount),
-    frustrationPct: toPct(frustrationCount),
-    correctionsCount,
-    steeringCount,
-    frustrationCount,
+    ...counts,
+    correctionsPct: toPct(counts.correctionsCount),
+    steeringPct: toPct(counts.steeringCount),
+    frustrationPct: toPct(counts.frustrationCount),
   };
 }
 

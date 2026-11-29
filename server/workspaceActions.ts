@@ -421,20 +421,16 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
       if (!reply.ok) throw new WorkspaceActionError(502, reply.error || 'The agent returned no reply.');
       const now = new Date().toISOString();
       const append = db.db.prepare("UPDATE jobs SET logs_json = json_insert(logs_json, '$[#]', json(?)) WHERE id = ?");
-      db.db.exec('BEGIN IMMEDIATE');
-      try {
+      db.transaction(() => {
         if (message) append.run(JSON.stringify({ timestamp: now, role: 'user', level: 'info', message }), id);
-        append.run(JSON.stringify({ timestamp: now, role: 'agent', author: agent.name, level: 'success', message: reply.output, ...(reply.steps?.length ? { steps: reply.steps } : {}) }), id);
+        append.run(JSON.stringify({ timestamp: now, role: 'agent', author: agent.name, agentId: agent.id, level: 'success', message: reply.output, ...(reply.steps?.length ? { steps: reply.steps } : {}) }), id);
         db.db.prepare('UPDATE jobs SET consumed_tokens = COALESCE(consumed_tokens, 0) + ?, output_summary = ? WHERE id = ?')
           .run(reply.tokensUsed, reply.output, id);
         if (setStatusAfterRun.run('completed', id, agent.id).changes) {
           db.db.prepare('UPDATE jobs SET progress_percent = 100 WHERE id = ?').run(id);
         }
-        db.db.exec('COMMIT');
-      } catch (error) {
-        db.db.exec('ROLLBACK');
-        throw error;
-      }
+        db.countTelemetryEvent(now, 'message');
+      });
       return { jobs: db.listJobs(), models: db.listModels() };
     } catch (error) {
       setStatusAfterRun.run('failed', id, agent.id);

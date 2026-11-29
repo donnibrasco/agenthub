@@ -7,14 +7,22 @@ import type {
   NeuroAgent,
   NeuroJob,
   RecentActivity,
-  ImproveFeedbackEntry,
 } from '../src/context/NeuroContext.tsx';
+import { computeSignalRatesFromCounts, shouldProposeImprovement } from '../src/lib/improvementsEngine.ts';
 import type {
-  FrictionSignal,
   SignalCluster,
   ImprovementProposal,
   DailySignalPoint,
+  ImprovementsBundle,
+  SignalKind,
+  SignalPage,
 } from '../src/lib/improvementsEngine.ts';
+
+const SIGNAL_PAGE_SIZE = 50;
+
+function signalClusterId(baseline: string, kind: SignalKind, repository: string) {
+  return 'cl_' + crypto.createHash('sha256').update(JSON.stringify([baseline, kind, repository])).digest('hex');
+}
 
 export interface StoredModelRow {
   id: string;
@@ -53,6 +61,7 @@ export class NeuroDatabase {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
+    this.db.exec('PRAGMA busy_timeout = 5000;');
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.createSchema();
@@ -145,7 +154,8 @@ export class NeuroDatabase {
         message TEXT NOT NULL,
         timestamp TEXT NOT NULL,
         day_label TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        conversation_id TEXT
       );
 
       CREATE TABLE IF NOT EXISTS signal_clusters (
@@ -192,9 +202,35 @@ export class NeuroDatabase {
         text TEXT NOT NULL,
         submitted_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS improvement_event_receipts (
+        id TEXT PRIMARY KEY
+      );
+
+      CREATE INDEX IF NOT EXISTS friction_signals_repository ON friction_signals (kind, repository);
+      CREATE INDEX IF NOT EXISTS friction_signals_recent ON friction_signals (created_at DESC, id DESC);
+      CREATE INDEX IF NOT EXISTS improvement_proposals_cluster ON improvement_proposals (cluster_id);
     `);
     // Added later: the model picked for a job in New chat.
     try { this.db.exec('ALTER TABLE jobs ADD COLUMN model_override TEXT'); } catch { /* column exists */ }
+    this.transaction(() => {
+      const columns = this.db.prepare('PRAGMA table_info(friction_signals)').all();
+      if (!columns.some(column => column.name === 'conversation_id')) {
+        this.db.exec('ALTER TABLE friction_signals ADD COLUMN conversation_id TEXT');
+      }
+    });
+  }
+
+  public transaction<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = write();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   public getSetting(key: string): string | null {
@@ -217,8 +253,8 @@ export class NeuroDatabase {
     const existing = this.getSetting('ingest_api_key');
     if (existing) return existing;
     const generated = `nr_ingest_${crypto.randomBytes(16).toString('hex')}`;
-    this.setSetting('ingest_api_key', generated);
-    return generated;
+    this.db.prepare("INSERT OR IGNORE INTO workspace_settings (key, value) VALUES ('ingest_api_key', ?)").run(generated);
+    return this.getSetting('ingest_api_key') ?? generated;
   }
 
   public getWorkspaceSecret(): string {
@@ -304,6 +340,19 @@ export class NeuroDatabase {
     );
   }
 
+  // Call within the same transaction as the job reply or webhook event.
+  public countTelemetryEvent(receivedAt: string, type: string) {
+    this.db.prepare(`
+      INSERT INTO workspace_settings (key, value) VALUES ('analyzed_messages_count', '1')
+      ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1
+    `).run();
+    this.recordDailyTelemetry(receivedAt, type);
+  }
+
+  public getImprovementsBaseline() {
+    return this.getSetting('improvements_baseline') ?? 'initial';
+  }
+
   public mapModelRow(row: StoredModelRow): NeuroAgent {
     return {
       id: row.id,
@@ -386,41 +435,136 @@ export class NeuroDatabase {
     }));
   }
 
-  public getImprovementsBundle(): {
-    frictionSignals: FrictionSignal[];
-    signalClusters: SignalCluster[];
-    improvementProposals: ImprovementProposal[];
-    totalAnalyzedMessages: number;
-    dailySignalSeries: DailySignalPoint[];
-    feedbackLog: ImproveFeedbackEntry[];
-  } {
-    const signalsRows = this.db
-      .prepare('SELECT * FROM friction_signals ORDER BY created_at DESC')
-      .all() as Array<Record<string, unknown>>;
-    const frictionSignals: FrictionSignal[] = signalsRows.map(r => ({
+  public recordFrictionSignal(signal: {
+    kind: SignalKind;
+    agentId: string;
+    agentName: string;
+    repository: string;
+    message: string;
+    timestamp: string;
+    conversationId?: string;
+    targetFile: ImprovementProposal['targetFile'];
+  }): boolean {
+    const { kind, repository, agentId, agentName, message, timestamp, conversationId, targetFile } = signal;
+    this.db.prepare(`
+      INSERT INTO friction_signals (id, kind, agent_id, agent_name, repository, message, timestamp, day_label, created_at, conversation_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(`sig_${crypto.randomUUID()}`, kind, agentId, agentName, repository, message,
+      timestamp, timestamp.slice(0, 10), timestamp, conversationId || null);
+
+    const group = this.db.prepare(`
+      SELECT COUNT(*) AS occurrences, COUNT(DISTINCT conversation_id) AS conversations
+      FROM friction_signals WHERE kind = ? AND repository = ?
+    `).get(kind, repository) as { occurrences: number; conversations: number };
+    if (!shouldProposeImprovement(group.occurrences, group.conversations)) return false;
+
+    const clusterId = signalClusterId(this.getImprovementsBaseline(), kind, repository);
+    const summary = `Review ${group.occurrences} ${kind} signals across ${group.conversations} conversations. Use the recorded examples to adapt this rule to the repository.`;
+    const existing = this.db.prepare('SELECT id, status FROM improvement_proposals WHERE cluster_id = ?').get(clusterId);
+    if (existing) {
+      if (existing.status === 'pending') {
+        this.db.prepare('UPDATE improvement_proposals SET summary = ?, occurrences = ?, conversations = ? WHERE id = ?')
+          .run(summary, group.occurrences, group.conversations, String(existing.id));
+      }
+      return false;
+    }
+
+    const recommendation = {
+      correction: 'When a user corrects an assumption or result, restate the corrected requirement and verify the next result against it.',
+      steering: 'When a user redirects the work, restate the updated goal and constraints before taking the next action.',
+      frustration: 'When a user reports repeated friction, summarize what has been tried and resolve the blocker before repeating an approach.',
+    }[kind];
+    const title = `Reduce repeated ${kind} signals`;
+    const snippet = `- ${recommendation}`;
+
+    // Upgrade an open proposal from an older version for this exact group in place.
+    const legacy = this.db.prepare(`
+      SELECT id FROM improvement_proposals
+      WHERE kind = ? AND repository = ? AND status = 'pending' ORDER BY rowid DESC LIMIT 1
+    `).get(kind, repository);
+    if (legacy) {
+      this.db.prepare(`
+        UPDATE improvement_proposals SET cluster_id = ?, title = ?, summary = ?, target_file = ?,
+          occurrences = ?, conversations = ?, rule_snippet = ?, diff_before = '', diff_after = ?
+        WHERE id = ?
+      `).run(clusterId, title, summary, targetFile, group.occurrences, group.conversations, snippet, `+ ${recommendation}`, String(legacy.id));
+      return false;
+    }
+    this.db.prepare(`
+      INSERT INTO improvement_proposals (id, cluster_id, title, summary, model_id, model_name, repository,
+        target_file, occurrences, conversations, kind, rule_snippet, diff_before, diff_after, status, detected_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'pending', ?)
+    `).run(`imp_${crypto.randomUUID()}`, clusterId, title, summary, agentId, agentName, repository,
+      targetFile, group.occurrences, group.conversations, kind, snippet, `+ ${recommendation}`, timestamp);
+    return true;
+  }
+
+  public listFrictionSignals(options: { before?: string; repository?: string; type?: SignalKind } = {}): SignalPage {
+    const { before, repository, type } = options;
+    const filters: string[] = [];
+    const params: string[] = [];
+    if (repository && type) {
+      filters.push('kind = ?', 'repository = ?');
+      params.push(type, repository);
+    }
+    if (before) {
+      filters.push('(created_at, id) < (SELECT created_at, id FROM friction_signals WHERE id = ?)');
+      params.push(before);
+    }
+    const where = filters.length ? 'WHERE ' + filters.join(' AND ') : '';
+    const rows = this.db.prepare(`
+      SELECT * FROM friction_signals ${where} ORDER BY created_at DESC, id DESC LIMIT ?
+    `).all(...params, SIGNAL_PAGE_SIZE + 1);
+    const frictionSignals = rows.slice(0, SIGNAL_PAGE_SIZE).map(r => ({
       id: String(r.id),
-      kind: r.kind as FrictionSignal['kind'],
+      kind: r.kind as SignalKind,
       agentId: String(r.agent_id),
       agentName: String(r.agent_name),
       repository: String(r.repository),
       message: String(r.message),
       timestamp: String(r.timestamp),
       dayLabel: String(r.day_label),
+      conversationId: typeof r.conversation_id === 'string' ? r.conversation_id : undefined,
     }));
+    return {
+      frictionSignals,
+      nextSignalCursor: rows.length > SIGNAL_PAGE_SIZE ? frictionSignals.at(-1)!.id : null,
+    };
+  }
 
-    const clusterRows = this.db.prepare('SELECT * FROM signal_clusters').all() as Array<Record<string, unknown>>;
-    const signalClusters: SignalCluster[] = clusterRows.map(r => ({
-      id: String(r.id),
-      title: String(r.title),
-      kind: r.kind as SignalCluster['kind'],
-      occurrences: Number(r.occurrences),
-      conversationCount: Number(r.conversation_count),
-      targetFile: String(r.target_file),
-      modelNames: JSON.parse(String(r.model_names_json || '[]')),
-      status: r.status as SignalCluster['status'],
-    }));
+  public getImprovementsBundle(): ImprovementsBundle {
+    const baselineId = this.getImprovementsBaseline();
+    const totalAnalyzedMessages = Number(this.getSetting('analyzed_messages_count') || '0');
+    const counts = { correctionsCount: 0, steeringCount: 0, frustrationCount: 0 };
+    const proposalRows = this.db.prepare('SELECT * FROM improvement_proposals ORDER BY rowid DESC').all();
+    const targets = new Map(proposalRows.map(row => [String(row.cluster_id), String(row.target_file)]));
+    const groupRows = this.db.prepare(`
+      SELECT kind, repository, COUNT(*) AS occurrences, COUNT(DISTINCT conversation_id) AS conversations,
+        json_group_array(DISTINCT agent_name ORDER BY agent_name) AS model_names
+      FROM friction_signals GROUP BY kind, repository ORDER BY occurrences DESC, repository, kind
+    `).all();
+    const signalClusters: SignalCluster[] = groupRows.map(row => {
+      const kind = row.kind as SignalKind;
+      const repository = String(row.repository);
+      const id = signalClusterId(baselineId, kind, repository);
+      const occurrences = Number(row.occurrences);
+      const conversationCount = Number(row.conversations);
+      if (kind === 'correction') counts.correctionsCount += occurrences;
+      if (kind === 'steering') counts.steeringCount += occurrences;
+      if (kind === 'frustration') counts.frustrationCount += occurrences;
+      return {
+        id,
+        title: `${kind} friction in ${repository}`,
+        repository,
+        kind,
+        occurrences,
+        conversationCount,
+        targetFile: targets.get(id) ?? 'AGENTS.md',
+        modelNames: JSON.parse(String(row.model_names)),
+        status: shouldProposeImprovement(occurrences, conversationCount) ? 'ready' : 'forming',
+      };
+    });
 
-    const proposalRows = this.db.prepare('SELECT * FROM improvement_proposals').all() as Array<Record<string, unknown>>;
     const improvementProposals: ImprovementProposal[] = proposalRows.map(r => ({
       id: String(r.id),
       clusterId: String(r.cluster_id),
@@ -440,9 +584,7 @@ export class NeuroDatabase {
       detectedAt: String(r.detected_at),
     }));
 
-    const seriesRows = this.db
-      .prepare('SELECT * FROM daily_signal_series ORDER BY sort_order ASC')
-      .all() as Array<Record<string, unknown>>;
+    const seriesRows = this.db.prepare('SELECT * FROM daily_signal_series ORDER BY sort_order DESC LIMIT 30').all().reverse();
     const dailySignalSeries: DailySignalPoint[] = seriesRows.map(r => ({
       dateLabel: String(r.date_label),
       correctionsPct: Number(r.corrections_pct),
@@ -451,21 +593,21 @@ export class NeuroDatabase {
       messageCount: Number(r.message_count),
     }));
 
-    const feedbackRows = this.db.prepare('SELECT * FROM feedback_entries').all() as Array<Record<string, unknown>>;
-    const feedbackLog: ImproveFeedbackEntry[] = feedbackRows.map(r => ({
+    const feedbackRows = this.db.prepare('SELECT * FROM feedback_entries ORDER BY rowid DESC LIMIT 25').all();
+    const feedbackLog = feedbackRows.map(r => ({
       id: String(r.id),
       text: String(r.text),
       submittedAt: String(r.submitted_at),
     }));
 
-    const totalAnalyzedMessages = Number(this.getSetting('analyzed_messages_count') || '0');
-
     return {
-      frictionSignals,
+      ...this.listFrictionSignals(),
+      baselineId,
       signalClusters,
       improvementProposals,
       totalAnalyzedMessages,
       dailySignalSeries,
+      signalRates: computeSignalRatesFromCounts(counts, totalAnalyzedMessages),
       feedbackLog,
     };
   }

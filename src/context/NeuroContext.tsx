@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback, useRef } from 'react';
 import type { AgentStep } from '../lib/agentSteps';
 import type { JobAttachment } from '../lib/attachments';
 import { findBestIdleAgent } from '../lib/jobAssignment';
@@ -8,18 +8,22 @@ import {
   ModelConnectionPayload,
   EndpointProbeResult,
 } from '../lib/modelConnection';
-import {
-  FrictionSignal,
-  SignalCluster,
-  ImprovementProposal,
-  DailySignalPoint,
-  applyImprovementDecision,
-} from '../lib/improvementsEngine';
+import type { ImprovementsBundle, JobSignalInput, SignalKind, SignalPage } from '../lib/improvementsEngine';
 
 async function workspaceFetch(input: string, init?: RequestInit) {
   const response = await fetch(input, init);
   if (response.status === 401) window.location.replace('/login');
   return response;
+}
+
+async function readImprovementsApi<T>(path: string, body?: object): Promise<T> {
+  const response = await workspaceFetch('/api/improvements' + path, {
+    signal: AbortSignal.timeout(15000),
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || 'The telemetry request could not be completed.');
+  return data;
 }
 
 export interface NeuroAgent {
@@ -75,6 +79,7 @@ export interface JobLog {
   level: 'info' | 'warn' | 'success';
   role?: 'user' | 'agent';
   author?: string;
+  agentId?: string;
   steps?: AgentStep[];
   /** 'run-failed': why an agent run failed (shown in the thread). */
   kind?: string;
@@ -110,18 +115,6 @@ export interface TeamMember {
   role: string;
 }
 
-export interface ImproveFeedbackEntry {
-  id: string;
-  text: string;
-  submittedAt: string;
-}
-
-export interface DeployInfo {
-  ingestKey: string;
-  telemetryPath: string;
-  storageMode: string;
-}
-
 export type ActiveTab =
   | 'timeline'
   | 'new-chat'
@@ -145,7 +138,6 @@ interface NeuroContextType {
   setIsConnectModalOpen: (open: boolean) => void;
   editingModel: NeuroAgent | null;
   setEditingModel: (model: NeuroAgent | null) => void;
-  deployInfo: DeployInfo;
   refreshWorkspace: () => Promise<void>;
   probeEndpoint: (payload: { endpointUrl: string; provider: string; authToken?: string; savedModelId?: string }) => Promise<EndpointProbeResult>;
   connectModel: (payload: ModelConnectionPayload) => Promise<void>;
@@ -166,16 +158,14 @@ interface NeuroContextType {
   createJob: (jobData: Partial<NeuroJob> & { attachmentIds?: string[]; modelOverride?: string }) => Promise<string | undefined>;
   sendJobMessage: (jobId: string, message?: string) => Promise<void>;
   updateJobStatus: (jobId: string, status: NeuroJob['status']) => Promise<void>;
-  frictionSignals: FrictionSignal[];
-  signalClusters: SignalCluster[];
-  improvementProposals: ImprovementProposal[];
-  totalAnalyzedMessages: number;
-  dailySignalSeries: DailySignalPoint[];
-  feedbackLog: ImproveFeedbackEntry[];
+  improvements: ImprovementsBundle | null;
   resolveImprovement: (proposalId: string, decision: 'applied' | 'dismissed') => Promise<void>;
   refreshImprovements: () => Promise<void>;
-  resetImprovementsBaseline: () => Promise<void>;
-  submitImproveFeedback: (message: string) => Promise<void>;
+  resetImprovementsBaseline: (baselineId: string) => Promise<void>;
+  submitImproveFeedback: (message: string, eventId: string) => Promise<void>;
+  recordJobSignal: (signal: JobSignalInput) => Promise<void>;
+  loadImprovementSignals: (options?: { before?: string; repository?: string; type?: SignalKind }) => Promise<SignalPage>;
+  loadTelemetryIngestKey: () => Promise<string>;
 }
 
 const NeuroContext = createContext<NeuroContextType | null>(null);
@@ -193,34 +183,8 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [jobs, setJobs] = useState<NeuroJob[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
-  const [deployInfo, setDeployInfo] = useState<DeployInfo>({
-    ingestKey: '',
-    telemetryPath: '/api/telemetry/events',
-    storageMode: 'sqlite',
-  });
-
-  const [frictionSignals, setFrictionSignals] = useState<FrictionSignal[]>([]);
-  const [signalClusters, setSignalClusters] = useState<SignalCluster[]>([]);
-  const [improvementProposals, setImprovementProposals] = useState<ImprovementProposal[]>([]);
-  const [totalAnalyzedMessages, setTotalAnalyzedMessages] = useState<number>(0);
-  const [dailySignalSeries, setDailySignalSeries] = useState<DailySignalPoint[]>([]);
-  const [feedbackLog, setFeedbackLog] = useState<ImproveFeedbackEntry[]>([]);
-
-  const applyImprovementsBundle = (bundle: {
-    frictionSignals?: FrictionSignal[];
-    signalClusters?: SignalCluster[];
-    improvementProposals?: ImprovementProposal[];
-    totalAnalyzedMessages?: number;
-    dailySignalSeries?: DailySignalPoint[];
-    feedbackLog?: ImproveFeedbackEntry[];
-  }) => {
-    if (bundle.frictionSignals) setFrictionSignals(bundle.frictionSignals);
-    if (bundle.signalClusters) setSignalClusters(bundle.signalClusters);
-    if (bundle.improvementProposals) setImprovementProposals(bundle.improvementProposals);
-    if (typeof bundle.totalAnalyzedMessages === 'number') setTotalAnalyzedMessages(bundle.totalAnalyzedMessages);
-    if (bundle.dailySignalSeries) setDailySignalSeries(bundle.dailySignalSeries);
-    if (bundle.feedbackLog) setFeedbackLog(bundle.feedbackLog);
-  };
+  const [improvements, setImprovements] = useState<ImprovementsBundle | null>(null);
+  const improvementRequests = useRef(Promise.resolve());
 
   const refreshWorkspace = useCallback(async () => {
     try {
@@ -232,8 +196,7 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.activities)) setActivities(data.activities);
       if (Array.isArray(data.workflows)) setWorkflows(data.workflows);
       if (Array.isArray(data.teamMembers)) setTeamMembers(data.teamMembers);
-      if (data.deployInfo) setDeployInfo(data.deployInfo);
-      if (data.improvements) applyImprovementsBundle(data.improvements);
+      if (data.improvements) setImprovements(current => current ?? data.improvements);
     } catch (err) {
       console.error('Failed to load AgentHub workspace:', err);
     }
@@ -498,53 +461,32 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const resolveImprovement = async (proposalId: string, decision: 'applied' | 'dismissed') => {
-    setImprovementProposals(prev => applyImprovementDecision(prev, proposalId, decision));
-    const res = await workspaceFetch(`/api/improvements/${encodeURIComponent(proposalId)}/decision`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision }),
+  const updateImprovements = useCallback((path = '', body?: object) => {
+    const request = improvementRequests.current.then(async () => {
+      const data = await readImprovementsApi<{ improvements: ImprovementsBundle }>(path, body);
+      if (!data.improvements) throw new Error('AgentHub returned an invalid telemetry response.');
+      setImprovements(data.improvements);
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.improvements) applyImprovementsBundle(data.improvements);
-    }
-  };
+    improvementRequests.current = request.catch(() => {});
+    return request;
+  }, []);
 
-  const refreshImprovements = async () => {
-    const res = await workspaceFetch('/api/improvements');
-    if (!res.ok) throw new Error('Could not refresh telemetry.');
-    const data = await res.json();
-    applyImprovementsBundle(data.improvements);
-  };
-
-  const resetImprovementsBaseline = async () => {
-    setFrictionSignals([]);
-    setSignalClusters([]);
-    setImprovementProposals(prev =>
-      prev.map(p => (p.status === 'pending' ? { ...p, status: 'dismissed' } : p))
-    );
-    setTotalAnalyzedMessages(0);
-    setDailySignalSeries([]);
-
-    const res = await workspaceFetch('/api/improvements/reset', { method: 'POST' });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.improvements) applyImprovementsBundle(data.improvements);
-    }
-  };
-
-  const submitImproveFeedback = async (message: string) => {
-    if (!message.trim()) return;
-    const res = await workspaceFetch('/api/improvements/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.improvements) applyImprovementsBundle(data.improvements);
-    }
+  const refreshImprovements = useCallback(() => updateImprovements(), [updateImprovements]);
+  const resolveImprovement = (proposalId: string, decision: 'applied' | 'dismissed') =>
+    updateImprovements('/' + encodeURIComponent(proposalId) + '/decision', { decision });
+  const resetImprovementsBaseline = (baselineId: string) => updateImprovements('/reset', { baselineId });
+  const submitImproveFeedback = (message: string, eventId: string) => updateImprovements('/feedback', { message, eventId });
+  const recordJobSignal = (signal: JobSignalInput) => updateImprovements('/signals', signal);
+  const loadImprovementSignals = useCallback((options?: { before?: string; repository?: string; type?: SignalKind }) => {
+    const query = new URLSearchParams();
+    if (options?.before) query.set('before', options.before);
+    if (options?.repository) query.set('repository', options.repository);
+    if (options?.type) query.set('type', options.type);
+    return readImprovementsApi<SignalPage>('/signals?' + query.toString());
+  }, []);
+  const loadTelemetryIngestKey = async () => {
+    const data = await readImprovementsApi<{ ingestKey: string }>('/ingest-key');
+    return data.ingestKey;
   };
 
   return (
@@ -562,7 +504,6 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
         setIsConnectModalOpen,
         editingModel,
         setEditingModel,
-        deployInfo,
         refreshWorkspace,
         probeEndpoint,
         connectModel,
@@ -583,16 +524,14 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
         createJob,
         sendJobMessage,
         updateJobStatus,
-        frictionSignals,
-        signalClusters,
-        improvementProposals,
-        totalAnalyzedMessages,
-        dailySignalSeries,
-        feedbackLog,
+        improvements,
         resolveImprovement,
         refreshImprovements,
         resetImprovementsBaseline,
         submitImproveFeedback,
+        recordJobSignal,
+        loadImprovementSignals,
+        loadTelemetryIngestKey,
       }}
     >
       {children}

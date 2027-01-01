@@ -6,11 +6,11 @@ import { Markdown } from './Markdown';
 const LIVE_WORDS = ['Thinking', 'Researching', 'Reasoning', 'Philosophizing', 'Pondering', 'Working', 'Synthesizing'];
 
 function Dot({ tone, pulse = false }: { tone: 'muted' | 'ok' | 'bad' | 'accent'; pulse?: boolean }) {
-  const color = { muted: 'bg-[#b9b3a7]', ok: 'bg-[#3f9a6e]', bad: 'bg-[#c4513a]', accent: 'bg-[#08666c]' }[tone];
+  const color = { muted: 'bg-[#b8bfd3]', ok: 'bg-[#3f9a6e]', bad: 'bg-[#c4513a]', accent: 'bg-accent' }[tone];
   return (
     <span aria-hidden="true" className="absolute top-[7px] -left-[21px] grid size-2.5 place-items-center">
       {pulse && <span className={`absolute size-2.5 rounded-full ${color} opacity-60 motion-safe:animate-ping`} />}
-      <span className={`relative size-2.5 rounded-full ${color} ring-4 ring-[#faf8f4]`} />
+      <span className={`relative size-2.5 rounded-full ${color} ring-4 ring-workspace`} />
     </span>
   );
 }
@@ -25,19 +25,19 @@ function CommandStep({ step }: { step: Extract<AgentStep, { kind: 'command' }> }
   return (
     <li className="relative">
       <Dot tone={tone} pulse={step.status === 'running'} />
-      <p className="text-sm text-[#665f54]">
-        <span className="font-semibold text-[#282820]">{step.status === 'running' ? 'Running' : 'Ran'}</span>{' '}
+      <p className="text-sm text-muted">
+        <span className="font-semibold text-ink">{step.status === 'running' ? 'Running' : 'Ran'}</span>{' '}
         {blocked ? <span>· blocked on this server</span> : step.status === 'failed' && step.exitCode !== null ? <span className="text-[#922d1d]">· exit {step.exitCode}</span> : null}
       </p>
-      <div className="mt-2 overflow-hidden rounded-xl border border-[#e7e2d9] bg-[#fffdfa] font-mono text-[12.5px] leading-relaxed">
+      <div className="mt-2 overflow-hidden rounded-xl border border-line bg-white font-mono text-[12.5px] leading-relaxed">
         <div className="flex gap-3 px-3.5 py-2.5">
-          <span className="w-7 shrink-0 select-none text-[11px] font-medium text-[#a9a397]">IN</span>
-          <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap text-[#282820] [overflow-wrap:anywhere]">{step.command}</pre>
+          <span className="w-7 shrink-0 select-none text-[11px] font-medium text-[#8d96ad]">IN</span>
+          <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{step.command}</pre>
         </div>
         {(step.output || step.status !== 'running') && (
-          <div className="flex gap-3 border-t border-[#efebe3] bg-[#f6f3ed] px-3.5 py-2.5">
-            <span className="w-7 shrink-0 select-none text-[11px] font-medium text-[#a9a397]">OUT</span>
-            <pre className="max-h-48 min-w-0 flex-1 overflow-auto whitespace-pre-wrap text-[#4b4941] [overflow-wrap:anywhere]">
+          <div className="flex gap-3 border-t border-line bg-workspace px-3.5 py-2.5">
+            <span className="w-7 shrink-0 select-none text-[11px] font-medium text-[#8d96ad]">OUT</span>
+            <pre className="max-h-48 min-w-0 flex-1 overflow-auto whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">
               {blocked ? 'Commands are disabled for agents on this server.' : step.output || '(no output)'}
             </pre>
           </div>
@@ -53,12 +53,12 @@ function ThinkingStep({ text }: { text: string }) {
   return (
     <li className="relative">
       <Dot tone="muted" />
-      <p className="text-sm font-semibold text-[#8a8478]">Thinking</p>
-      <div className={`mt-1 text-[#665f54] ${long && !open ? 'line-clamp-3' : ''}`}>
-        <Markdown size="sm" className="!text-[#665f54] [&_strong]:!text-[#4b4941]">{text}</Markdown>
+      <p className="text-sm font-semibold text-subtle">Thinking</p>
+      <div className={`mt-1 text-muted ${long && !open ? 'line-clamp-3' : ''}`}>
+        <Markdown size="sm" className="!text-muted [&_strong]:!text-muted">{text}</Markdown>
       </div>
       {long && (
-        <button type="button" onClick={() => setOpen(v => !v)} className="mt-1 text-xs font-medium text-[#08666c] hover:underline">
+        <button type="button" onClick={() => setOpen(v => !v)} className="mt-1 text-xs font-medium text-accent hover:underline">
           {open ? 'Show less' : 'Show more'}
         </button>
       )}
@@ -80,9 +80,9 @@ function Step({ step }: { step: AgentStep }) {
       return (
         <li className="relative">
           <Dot tone="ok" />
-          <p className="flex items-start gap-1.5 text-sm text-[#665f54]">
-            <Globe aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[#8a8478]" />
-            <span><span className="font-semibold text-[#282820]">Searched the web</span>{step.query ? <> · <span className="text-[#4b4941]">{step.query}</span></> : null}</span>
+          <p className="flex items-start gap-1.5 text-sm text-muted">
+            <Globe aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+            <span><span className="font-semibold text-ink">Searched the web</span>{step.query ? <> · <span className="text-muted">{step.query}</span></> : null}</span>
           </p>
         </li>
       );
@@ -91,10 +91,10 @@ function Step({ step }: { step: AgentStep }) {
       return (
         <li className="relative">
           <Dot tone="accent" />
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-[#282820]"><ListChecks aria-hidden="true" className="size-3.5 text-[#8a8478]" /> Plan</p>
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-ink"><ListChecks aria-hidden="true" className="size-3.5 text-subtle" /> Plan</p>
           <ul className="mt-1.5 space-y-1 text-sm">
             {step.items.map((item, i) => (
-              <li key={i} className={`flex gap-2 ${item.completed ? 'text-[#8a8478] line-through' : 'text-[#4b4941]'}`}>
+              <li key={i} className={`flex gap-2 ${item.completed ? 'text-subtle line-through' : 'text-muted'}`}>
                 <span aria-hidden="true">{item.completed ? '☑' : '☐'}</span>{item.text}
               </li>
             ))}
@@ -105,9 +105,9 @@ function Step({ step }: { step: AgentStep }) {
       return (
         <li className="relative">
           <Dot tone={step.failed ? 'bad' : 'ok'} />
-          <p className="flex items-start gap-1.5 text-sm text-[#665f54]">
-            <Link2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[#8a8478]" />
-            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-[#282820]">{step.failed ? 'Could not read page' : 'Read web page'}</span> · <span className="text-[#4b4941]">{step.url.replace(/^https?:\/\//, '')}</span></span>
+          <p className="flex items-start gap-1.5 text-sm text-muted">
+            <Link2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-ink">{step.failed ? 'Could not read page' : 'Read web page'}</span> · <span className="text-muted">{step.url.replace(/^https?:\/\//, '')}</span></span>
           </p>
         </li>
       );
@@ -115,9 +115,9 @@ function Step({ step }: { step: AgentStep }) {
       return (
         <li className="relative">
           <Dot tone={step.failed ? 'bad' : 'ok'} />
-          <p className="flex items-start gap-1.5 text-sm text-[#665f54]">
-            <FileSearch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[#8a8478]" />
-            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-[#282820]">{step.failed ? 'Could not open' : 'Opened'}</span> · <span className="text-[#4b4941]">{step.path}</span></span>
+          <p className="flex items-start gap-1.5 text-sm text-muted">
+            <FileSearch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-ink">{step.failed ? 'Could not open' : 'Opened'}</span> · <span className="text-muted">{step.path}</span></span>
           </p>
         </li>
       );
@@ -125,9 +125,9 @@ function Step({ step }: { step: AgentStep }) {
       return (
         <li className="relative">
           <Dot tone={step.failed ? 'bad' : 'muted'} />
-          <p className="flex items-start gap-1.5 text-sm text-[#665f54]">
-            <Wrench aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[#8a8478]" />
-            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-[#282820]">{step.name}</span>{step.detail ? <> · <span className="text-[#4b4941]">{step.detail}</span></> : null}</span>
+          <p className="flex items-start gap-1.5 text-sm text-muted">
+            <Wrench aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-ink">{step.name}</span>{step.detail ? <> · <span className="text-muted">{step.detail}</span></> : null}</span>
           </p>
         </li>
       );
@@ -135,8 +135,8 @@ function Step({ step }: { step: AgentStep }) {
       return (
         <li className="relative">
           <Dot tone="accent" />
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-[#282820]"><FileText aria-hidden="true" className="size-3.5 text-[#8a8478]" /> Edited files</p>
-          <ul className="mt-1 space-y-0.5 font-mono text-xs text-[#4b4941]">{step.paths.map(p => <li key={p}>{p}</li>)}</ul>
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-ink"><FileText aria-hidden="true" className="size-3.5 text-subtle" /> Edited files</p>
+          <ul className="mt-1 space-y-0.5 font-mono text-xs text-muted">{step.paths.map(p => <li key={p}>{p}</li>)}</ul>
         </li>
       );
   }
@@ -150,10 +150,10 @@ export function LiveStatus({ seconds }: { seconds?: number }) {
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <p role="status" className="flex items-center gap-2 text-sm font-medium text-[#08666c]">
+    <p role="status" className="flex items-center gap-2 text-sm font-medium text-accent">
       <span aria-hidden="true" className="inline-block text-base leading-none text-[#c46a3a] motion-safe:animate-spin [animation-duration:3s]">✻</span>
       <span>{LIVE_WORDS[index]}…</span>
-      {seconds !== undefined && <span className="font-normal text-[#a9a397] tabular-nums">{seconds}s</span>}
+      {seconds !== undefined && <span className="font-normal text-[#8d96ad] tabular-nums">{seconds}s</span>}
     </p>
   );
 }
@@ -179,17 +179,17 @@ export function AgentSteps({ steps, live = false, seconds }: { steps: AgentStep[
     <div className="mb-4">
       {!live && (
         <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
-          className="mb-2 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 -ml-1.5 text-xs font-medium text-[#8a8478] transition hover:bg-[#ede9e0] hover:text-[#4b4941]">
+          className="mb-2 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 -ml-1.5 text-xs font-medium text-subtle transition hover:bg-[#eaedf6] hover:text-muted">
           {summarize(steps)}
           <ChevronDown aria-hidden="true" className={`size-3.5 transition ${open ? 'rotate-180' : ''}`} />
         </button>
       )}
       {(open || live) && (
-        <ol className="ml-[5px] space-y-4 border-l border-[#e2ddd3] pl-4" aria-label="Agent steps">
+        <ol className="ml-[5px] space-y-4 border-l border-line pl-4" aria-label="Agent steps">
           {steps.map((step, i) => <Step key={i} step={step} />)}
           {live && (
             <li className="relative">
-              <span aria-hidden="true" className="absolute top-[6px] -left-[21px] size-2.5 rounded-full bg-[#faf8f4]" />
+              <span aria-hidden="true" className="absolute top-[6px] -left-[21px] size-2.5 rounded-full bg-workspace" />
               <LiveStatus seconds={seconds} />
             </li>
           )}

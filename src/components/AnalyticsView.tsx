@@ -6,23 +6,23 @@ export function AnalyticsView() {
 
   return (
     <div className="space-y-6">
-      <div className="p-6 rounded-3xl bg-[#fffdfa] border border-[#e7e2d9]">
-        <h1 className="text-3xl font-semibold tracking-tight text-[#282820] sm:text-4xl">Model analytics</h1>
-        <p className="mt-1.5 text-sm text-[#665f54] sm:text-base">Reported token usage and the latest latency for each connected model.</p>
+      <div className="p-6 rounded-3xl bg-white border border-line">
+        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Model analytics</h1>
+        <p className="mt-1.5 text-sm text-muted sm:text-base">Reported token usage and the latest latency for each connected model.</p>
       </div>
 
       {agents.length === 0 ? (
-        <p className="p-6 rounded-3xl bg-[#fffdfa] border border-[#e7e2d9] text-sm text-[#665f54]">
+        <p className="p-6 rounded-3xl bg-white border border-line text-sm text-muted">
           Connect a model to start collecting analytics.
         </p>
       ) : (
-        <div className="p-6 rounded-3xl bg-[#fffdfa] border border-[#e7e2d9] space-y-4">
-          <p className="text-sm text-[#4b4941]">
-            <strong className="text-[#282820]">{totalTokens.toLocaleString()}</strong> reported tokens across connected models
+        <div className="p-6 rounded-3xl bg-white border border-line space-y-4">
+          <p className="text-sm text-muted">
+            <strong className="text-ink">{totalTokens.toLocaleString()}</strong> reported tokens across connected models
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="text-[#665f54]">
+              <thead className="text-muted">
                 <tr>
                   <th scope="col" className="py-2 pr-4">Model</th>
                   <th scope="col" className="py-2 pr-4 text-right">Reported tokens</th>
@@ -31,8 +31,8 @@ export function AnalyticsView() {
               </thead>
               <tbody>
                 {agents.map(model => (
-                  <tr key={model.id} className="border-t border-[#e7e2d9]">
-                    <th scope="row" className="py-2 pr-4 font-medium text-[#282820]">{model.name}</th>
+                  <tr key={model.id} className="border-t border-line">
+                    <th scope="row" className="py-2 pr-4 font-medium text-ink">{model.name}</th>
                     <td className="py-2 pr-4 text-right tabular-nums">{model.tokens.toLocaleString()}</td>
                     <td className="py-2 text-right tabular-nums">{model.latencyMs ? `${model.latencyMs} ms` : '—'}</td>
                   </tr>

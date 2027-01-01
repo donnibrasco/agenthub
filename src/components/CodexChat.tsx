@@ -9,8 +9,8 @@ import { CODEX_HISTORY_LIMIT, CODEX_MESSAGE_LIMIT, readEventData, type CodexActi
 type ChatMessage = CodexTurn & { actions?: CodexAction[] };
 
 const suggestions = ['Which models are connected?', 'Help me connect a model', 'Show my workspace jobs'];
-const iconButton = 'grid size-8 shrink-0 place-items-center rounded-lg text-[#665f54] transition hover:bg-[#ede9e0] hover:text-[#282820] focus-visible:outline-2 focus-visible:outline-[#08666c] disabled:opacity-40';
-const primaryButton = 'inline-flex items-center justify-center gap-2 rounded-xl bg-[#262922] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#3b4236] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08666c] disabled:opacity-45 disabled:hover:bg-[#262922]';
+const iconButton = 'grid size-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#eaedf6] hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40';
+const primaryButton = 'inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-45 disabled:hover:bg-accent';
 
 class CodexRequestError extends Error {
   constructor(message: string, readonly openSettings?: boolean) {
@@ -213,14 +213,14 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
   );
 
   return (
-    <section aria-labelledby="codex-chat-title" className="flex h-dvh min-h-0 flex-col bg-[#fffdfa] text-[#282820]"
+    <section aria-labelledby="codex-chat-title" className="flex h-dvh min-h-0 flex-col bg-white text-ink"
       onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) close(); }}>
-      <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-[#e7e2d9] bg-[#fffdfa] px-3 py-3 sm:px-6">
+      <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-line bg-white px-3 py-3 sm:px-6">
         <button ref={backRef} type="button" onClick={close}
-          className="inline-flex min-h-9 w-fit items-center gap-2 rounded-lg px-2 text-sm font-medium text-[#4b4941] transition hover:bg-[#ede9e0] hover:text-[#282820] focus-visible:outline-2 focus-visible:outline-[#08666c]">
+          className="inline-flex min-h-9 w-fit items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted transition hover:bg-[#eaedf6] hover:text-ink focus-visible:outline-2 focus-visible:outline-accent">
           <ArrowLeft aria-hidden="true" className="size-4" /><span>Back</span>
         </button>
-        <h1 id="codex-chat-title" className="text-sm font-semibold text-[#282820] sm:text-base">Agent chat</h1>
+        <h1 id="codex-chat-title" className="text-sm font-semibold text-ink sm:text-base">Agent chat</h1>
         <div className="flex items-center justify-end gap-1.5">
           <button type="button" className={iconButton} aria-label="New chat" title="New chat" disabled={busy || (!messages.length && !draft)}
             onClick={() => { resetChat(); textareaRef.current?.focus(); }}>
@@ -236,24 +236,24 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
       {showSettings ? (
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-10 sm:py-16">
           <div className="mx-auto max-w-lg space-y-4">
-            <section className="rounded-2xl border border-[#d8d3ca] bg-[#fffdfa] p-5 sm:p-7">
-              <KeyRound aria-hidden="true" className="mb-4 size-5 text-[#1f6b5f]" />
-              <h2 className="text-lg font-semibold text-[#282820]">{settings?.configured ? 'OpenAI connection' : 'Connect Codex'}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#665f54]">
+            <section className="rounded-2xl border border-[#dfe3ef] bg-white p-5 sm:p-7">
+              <KeyRound aria-hidden="true" className="mb-4 size-5 text-positive" />
+              <h2 className="text-lg font-semibold text-ink">{settings?.configured ? 'OpenAI connection' : 'Connect Codex'}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
                 {settings?.source === 'server' ? 'A key is configured on the server. You can save a workspace key here to use instead.' : settings?.configured ? 'Your workspace key is saved. Enter a new key to replace it.' : 'Add an OpenAI API key to chat with Codex about this workspace.'}
               </p>
               <form className="mt-5 space-y-3" onSubmit={event => { event.preventDefault(); if (apiKey.trim() && !settingsBusy) void updateSettings(apiKey.trim()); }}>
-                <label className="block text-sm font-medium text-[#282820]" htmlFor="codex-api-key">OpenAI API key</label>
+                <label className="block text-sm font-medium text-ink" htmlFor="codex-api-key">OpenAI API key</label>
                 <input ref={keyRef} id="codex-api-key" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} required maxLength={515}
                   value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="sk-…"
-                  className="w-full rounded-lg border border-[#d8d3ca] bg-[#fffdfa] px-3 py-2.5 text-sm text-[#282820] outline-none focus:border-[#08666c]" />
+                  className="w-full rounded-lg border border-[#dfe3ef] bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-accent" />
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="submit" disabled={!apiKey.trim() || settingsBusy} className={primaryButton}>{settingsBusy ? 'Saving…' : 'Save key'}</button>
-                  {settings?.source === 'workspace' && <button type="button" disabled={settingsBusy} onClick={() => void updateSettings()} className="px-2 py-2 text-sm text-[#665f54] hover:text-[#282820]">Remove key</button>}
-                  {settings?.configured && <button type="button" onClick={() => { setSettingsOpen(false); setApiKey(''); setError(null); }} className="px-2 py-2 text-sm text-[#665f54] hover:text-[#282820]">Back to chat</button>}
+                  {settings?.source === 'workspace' && <button type="button" disabled={settingsBusy} onClick={() => void updateSettings()} className="px-2 py-2 text-sm text-muted hover:text-ink">Remove key</button>}
+                  {settings?.configured && <button type="button" onClick={() => { setSettingsOpen(false); setApiKey(''); setError(null); }} className="px-2 py-2 text-sm text-muted hover:text-ink">Back to chat</button>}
                 </div>
               </form>
-              <a className="mt-4 inline-block text-xs font-medium text-[#1f6b5f] underline underline-offset-4" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">Get an OpenAI API key</a>
+              <a className="mt-4 inline-block text-xs font-medium text-positive underline underline-offset-4" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">Get an OpenAI API key</a>
             </section>
             {errorNotice}
           </div>
@@ -263,9 +263,9 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
           <div className={`flex min-h-0 flex-col ${isEmpty ? 'my-auto py-8 sm:py-12' : 'flex-1'}`}>
             {isEmpty ? (
               <div className="mx-auto w-full max-w-3xl px-4 pb-6 text-center sm:px-6">
-                <span className="mx-auto mb-5 grid size-12 place-items-center rounded-xl border border-[#166b66]/25 bg-[#e9f2eb] text-[#1f6b5f]"><Bot aria-hidden="true" className="size-6" /></span>
-                <h2 className="text-2xl font-semibold tracking-tight text-[#282820] sm:text-4xl">Start a conversation</h2>
-                <p className="mt-2 text-sm text-[#665f54]">Ask Codex about your agents, jobs, or workflows.</p>
+                <span className="mx-auto mb-5 grid size-12 place-items-center rounded-xl border border-positive/25 bg-positive-soft text-positive"><Bot aria-hidden="true" className="size-6" /></span>
+                <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-4xl">Start a conversation</h2>
+                <p className="mt-2 text-sm text-muted">Ask Codex about your agents, jobs, or workflows.</p>
               </div>
             ) : (
               <div ref={historyRef} onScroll={event => {
@@ -278,7 +278,7 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
                       <AssistantMessage key={index} name="Codex" text={message.content}>
                         {message.actions?.map(action => (
                           <button key={`${action.kind}-${action.id}-${action.summary}`} type="button" disabled={action.kind === 'disconnect' && disconnectedIds.includes(action.id)} onClick={() => openAction(action)}
-                            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-lg border border-[#e7e2d9] px-2.5 py-2 text-left text-xs text-[#1f6b5f] transition hover:bg-[#f2eee6] disabled:opacity-50">
+                            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-2 text-left text-xs text-positive transition hover:bg-[#eef0f7] disabled:opacity-50">
                             <span className="min-w-0 [overflow-wrap:anywhere]">{action.summary}</span><ChevronRight aria-hidden="true" className="size-4 shrink-0" />
                           </button>
                         ))}
@@ -294,10 +294,10 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
                   {confirmDisconnect && (
                     <div className="mt-5 rounded-xl border border-[#a44e32]/25 bg-[#f9ece4] p-4 text-sm">
                       <p className="font-semibold text-[#922d1d]">{confirmDisconnect.summary}?</p>
-                      <p className="mt-1 text-xs leading-relaxed text-[#4b4941]">This removes the connection and its saved credential from AgentHub.</p>
+                      <p className="mt-1 text-xs leading-relaxed text-muted">This removes the connection and its saved credential from AgentHub.</p>
                       <div className="mt-3 flex gap-2">
                         <button type="button" disabled={disconnecting} onClick={() => void disconnect(confirmDisconnect)} className="rounded-lg bg-[#f3d9cf] px-3 py-1.5 text-xs font-semibold text-[#922d1d] disabled:opacity-50">{disconnecting ? 'Disconnecting…' : 'Disconnect model'}</button>
-                        <button type="button" disabled={disconnecting} onClick={() => setConfirmDisconnect(null)} className="px-2 text-xs text-[#4b4941] hover:text-[#282820]">Cancel</button>
+                        <button type="button" disabled={disconnecting} onClick={() => setConfirmDisconnect(null)} className="px-2 text-xs text-muted hover:text-ink">Cancel</button>
                       </div>
                     </div>
                   )}
@@ -307,14 +307,14 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
 
             <div className={`mx-auto w-full max-w-3xl shrink-0 space-y-3 px-4 sm:px-6 ${isEmpty ? '' : 'pb-4 sm:pb-5'}`}>
               {errorNotice}
-              <form className="rounded-xl border border-[#d8d3ca] bg-[#fffdfa] p-3 shadow-lg shadow-[#26251e]/10 focus-within:border-[#08666c]/60"
+              <form className="rounded-xl border border-[#dfe3ef] bg-white p-3 shadow-lg shadow-ink/10 focus-within:border-accent/60"
                 onSubmit={event => { event.preventDefault(); void send(draft); }}>
                 <textarea ref={textareaRef} aria-label="Message Codex" value={draft} onChange={event => setDraft(event.target.value)}
                   onKeyDown={submitOnEnter}
                   rows={isEmpty ? 3 : 2} maxLength={CODEX_MESSAGE_LIMIT} placeholder="What would you like to work on?"
-                  className="block w-full resize-none bg-transparent px-1 py-1 text-base leading-6 text-[#282820] outline-none placeholder:text-[#665f54]" />
-                <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#d8d3ca] pt-2">
-                  <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-[#4b4941]"><Bot aria-hidden="true" className="size-4 text-[#1f6b5f]" /> Codex</span>
+                  className="block w-full resize-none bg-transparent px-1 py-1 text-base leading-6 text-ink outline-none placeholder:text-muted" />
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#dfe3ef] pt-2">
+                  <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-muted"><Bot aria-hidden="true" className="size-4 text-positive" /> Codex</span>
                   {busy ? (
                     <button type="button" aria-label="Stop reply" title="Stop reply" onClick={() => activeRequest.current?.abort()} className={`${primaryButton} size-9 shrink-0 p-0`}><Square aria-hidden="true" className="size-3.5 fill-current" /></button>
                   ) : <button type="submit" aria-label="Send message" title="Send message" disabled={!draft.trim()} className={`${primaryButton} size-9 shrink-0 p-0`}><ArrowUp aria-hidden="true" className="size-4.5" /></button>}
@@ -323,7 +323,7 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
               {isEmpty && (
                 <div className="flex flex-wrap justify-center gap-2">
                   {suggestions.map(suggestion => <button key={suggestion} type="button" onClick={() => void send(suggestion)}
-                    className="rounded-lg border border-[#d8d3ca] px-2.5 py-1.5 text-xs text-[#4b4941] transition hover:border-[#166b66]/25 hover:text-[#1f6b5f] focus-visible:outline-2 focus-visible:outline-[#08666c]">
+                    className="rounded-lg border border-[#dfe3ef] px-2.5 py-1.5 text-xs text-muted transition hover:border-positive/25 hover:text-positive focus-visible:outline-2 focus-visible:outline-accent">
                     {suggestion}
                   </button>)}
                 </div>
@@ -333,11 +333,11 @@ export function CodexChat({ open, onClose }: { open: boolean; onClose: () => voi
         </main>
       ) : (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-4">
-          {errorNotice ?? <p role="status" className="flex items-center justify-center gap-2 text-sm text-[#665f54]"><LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" /> Loading Codex…</p>}
+          {errorNotice ?? <p role="status" className="flex items-center justify-center gap-2 text-sm text-muted"><LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" /> Loading Codex…</p>}
         </main>
       )}
 
-      <footer className="shrink-0 border-t border-[#e7e2d9] px-4 py-3 text-xs text-[#665f54] sm:px-6">by AgenticProcess</footer>
+      <footer className="shrink-0 border-t border-line px-4 py-3 text-xs text-muted sm:px-6">by AgenticProcess</footer>
     </section>
   );
 }

@@ -3,7 +3,7 @@ import { isRunnableAgent } from '../lib/modelConnection';
 import { submitOnEnter } from '../lib/submitOnEnter';
 import { desktopBridge, listDevices, pairDevice, type Device } from '../lib/devices';
 import { isLocalAgentProvider, parseLocalAgentEndpoint, parseLocalModelPort } from '../lib/modelConnection';
-import { ArrowRight, Bot, Code2, FileText, Laptop, ListChecks, Loader2, MessageSquare, Paperclip, Plus, Search, Upload } from 'lucide-react';
+import { ArrowRight, Bot, Code2, FileText, Laptop, ListChecks, Loader2, MessageSquare, Paperclip, Plug, Plus, Search, SquarePen, Upload } from 'lucide-react';
 import { AttachmentTray, useAttachments } from './AttachmentTray';
 import { useNeuro, type NeuroAgent, type NeuroJob } from '../context/NeuroContext';
 
@@ -37,12 +37,12 @@ function modelChoicesFor(agent: NeuroAgent | undefined, devices: Device[]): { va
   return options;
 }
 
-export function NewJobView({ onStarted, onAskCodex }: {
+export function NewJobView({ onStarted, onAskCodex, onManageConnections }: {
   onStarted: (id: string, run: boolean) => void;
   onAskCodex: MouseEventHandler<HTMLButtonElement>;
+  onManageConnections: () => void;
 }) {
-  const { agents, createJob, setIsConnectModalOpen, setEditingModel, refreshWorkspace } = useNeuro();
-  // Agents can be added in the background (a computer's Codex or Claude Code becoming ready).
+  const { agents, createJob, refreshWorkspace } = useNeuro();
   useEffect(() => { void refreshWorkspace(); }, [refreshWorkspace]);
   const [draft, setDraft] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -94,7 +94,7 @@ export function NewJobView({ onStarted, onAskCodex }: {
     try {
       const { deviceId, key } = await pairDevice();
       if (!(await desktop.pair(deviceId, key)).ok) throw new Error('The desktop app did not accept the connection.');
-      // Its Codex / Claude Code agents appear once the connector reports in.
+      // Connections shows the computer's available agents once its connector reports in.
       window.setTimeout(() => { void refreshWorkspace(); listDevices().then(setDevices).catch(() => {}); }, 4000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not connect this computer.');
@@ -132,33 +132,34 @@ export function NewJobView({ onStarted, onAskCodex }: {
   }
 
   return (
-    <div className="mx-auto max-w-[720px] space-y-7 sm:py-12">
-      <header className="space-y-2 text-center">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">What should the agent do?</h1>
-        <p className="text-sm text-[#665f54] sm:text-base">Describe a job and follow its progress from your Timeline.</p>
+    <div className="mx-auto max-w-[48rem] space-y-6 sm:py-5">
+      <header className="space-y-2.5 text-center">
+        <span className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl border border-[#e1d8ff] bg-lavender text-accent"><SquarePen aria-hidden="true" className="size-5" /></span>
+        <h1 className="workspace-title">What should the agent do?</h1>
+        <p className="text-sm text-muted sm:text-base">Describe a job and follow its progress from your Timeline.</p>
       </header>
       <form onSubmit={event => void start(event)}
         onDragEnter={(event: DragEvent) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); } }}
         onDragOver={(event: DragEvent) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
         onDragLeave={(event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
         onDrop={(event: DragEvent) => { if (event.dataTransfer.files.length) { event.preventDefault(); attachments.add(event.dataTransfer.files); } setDragging(false); }}
-        className="workspace-card relative space-y-5 border-[#8bb6ae] p-4 ring-4 ring-[#e7efe7] sm:p-5">
+        className="workspace-card relative space-y-5 p-3.5 focus-within:border-[#d3c9fa] focus-within:ring-4 focus-within:ring-lavender sm:p-5">
         {dragging && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-[#08666c] bg-[#e9f2eb]/90">
-            <p className="flex items-center gap-2 text-base font-medium text-[#08666c]"><Upload className="size-5" /> Drop files to attach</p>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-lavender/95">
+            <p className="flex items-center gap-2 text-base font-medium text-accent"><Upload className="size-5" /> Drop files to attach</p>
           </div>
         )}
         <label className="sr-only" htmlFor="job-description">Job description</label>
         <textarea id="job-description" rows={4} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (attachments.readyIds.length && !draft.trim() && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); return; } submitOnEnter(event); }}
           onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); attachments.add(event.clipboardData.files); } }}
-          placeholder="Describe the work you need done…" className="w-full resize-y rounded-lg bg-transparent p-2 text-base outline-none placeholder:text-[#777064] focus-visible:outline-[#08666c]" />
+          placeholder="Describe the work you need done…" className="min-h-28 w-full resize-y rounded-lg border border-line bg-workspace p-3 text-base outline-none placeholder:text-subtle focus-visible:border-[#c5b7f9]" />
         <AttachmentTray files={attachments.files} onRemove={attachments.remove} />
         <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-medium text-[#665f54]">Who should do it?</legend>
+          <legend className="mb-2 text-sm font-medium text-muted">Who should do it?</legend>
           {thisComputerMissing && (
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-[#8bb6ae] bg-[#e9f2eb] p-3">
-              <Laptop aria-hidden="true" className="size-5 shrink-0 text-[#08666c]" />
-              <p className="min-w-0 flex-1 text-sm text-[#282820]"><b className="font-semibold">Use Codex, Claude Code and local models on this computer.</b> <span className="text-[#4b4941]">It isn't connected to AgentHub yet.</span></p>
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-[#cfc4fa] bg-positive-soft p-3">
+              <Laptop aria-hidden="true" className="size-5 shrink-0 text-accent" />
+              <p className="min-w-0 flex-1 text-sm text-ink"><b className="font-semibold">Use Codex, Claude Code and local models on this computer.</b> <span className="text-muted">It isn't connected to AgentHub yet.</span></p>
               <button type="button" onClick={() => void connectThisComputer()} disabled={connecting} className="workspace-primary min-h-9">
                 {connecting ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Plus aria-hidden="true" className="size-4" />} Connect this computer
               </button>
@@ -166,11 +167,11 @@ export function NewJobView({ onStarted, onAskCodex }: {
           )}
           {groups.map(group => (
             <div key={group.title} className="space-y-1.5">
-              {groups.length > 1 && <p className="text-xs font-medium text-[#8a8478]">{group.title}</p>}
+              {groups.length > 1 && <p className="text-xs font-medium text-subtle">{group.title}</p>}
               <div className="flex flex-wrap gap-2">
                 {group.items.map(item => (
                   <label key={item.id} title={deviceOf(item) ? `Runs on ${deviceOf(item)!.name}` : undefined}
-                    className="workspace-button cursor-pointer rounded-full has-[:checked]:border-[#08666c] has-[:checked]:bg-[#08666c] has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#08666c]">
+                    className="workspace-button cursor-pointer rounded-full has-[:checked]:border-accent has-[:checked]:bg-accent has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
                     <input className="sr-only" type="radio" name="job-agent" value={item.id} checked={agent?.id === item.id} onChange={() => setSelected(item.id)} />
                     <Bot aria-hidden="true" className="size-4" /> {item.name}
                   </label>
@@ -178,16 +179,16 @@ export function NewJobView({ onStarted, onAskCodex }: {
               </div>
             </div>
           ))}
-          {hiddenOffline > 0 && <p className="text-xs text-[#8a8478]">{hiddenOffline} agent{hiddenOffline === 1 ? '' : 's'} on offline computers hidden. Open AgentHub on that computer to use {hiddenOffline === 1 ? 'it' : 'them'}.</p>}
+          {hiddenOffline > 0 && <p className="text-xs text-subtle">{hiddenOffline} agent{hiddenOffline === 1 ? '' : 's'} on offline computers hidden. Open AgentHub on that computer to use {hiddenOffline === 1 ? 'it' : 'them'}.</p>}
           <div className="flex flex-wrap gap-2">
-            <label className="workspace-button cursor-pointer rounded-full has-[:checked]:border-[#08666c] has-[:checked]:bg-[#e6efea] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#08666c]">
+            <label className="workspace-button cursor-pointer rounded-full has-[:checked]:border-accent has-[:checked]:bg-lavender has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
               <input className="sr-only" type="radio" name="job-agent" value="" checked={!agent} onChange={() => setSelected(null)} />
               Assign later
             </label>
           </div>
           {agent ? (
             <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
-              <label htmlFor="job-model" className="text-[#665f54]">Model</label>
+              <label htmlFor="job-model" className="text-muted">Model</label>
               <select id="job-model" className="workspace-input min-h-8 py-1" value={modelChoice} onChange={event => setModelChoice(event.target.value)}>
                 {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 <option value={OTHER}>Other…</option>
@@ -196,15 +197,15 @@ export function NewJobView({ onStarted, onAskCodex }: {
                 <input aria-label="Model name" value={customModel} onChange={event => setCustomModel(event.target.value)} placeholder="Model name" spellCheck={false}
                   className="workspace-input min-h-8 w-48 py-1 font-mono text-sm" />
               )}
-              <span className="text-xs text-[#8a8478]">{agent.provider === 'OpenAI-Compatible' ? 'OpenAI / Compatible' : agent.provider}</span>
+              <span className="text-xs text-subtle">{agent.provider === 'OpenAI-Compatible' ? 'OpenAI / Compatible' : agent.provider}</span>
             </div>
-          ) : <p className="text-xs text-[#665f54]">The job will be saved to your queue.</p>}
+          ) : <p className="text-xs text-muted">The job will be saved to your queue.</p>}
         </fieldset>
         {error && <p role="alert" className="text-sm text-[#922d1d]">{error}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e7e2d9] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
           <input ref={fileInput} type="file" multiple hidden onChange={event => { if (event.target.files?.length) attachments.add(event.target.files); event.target.value = ''; }} />
           <button type="button" onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach images, videos or files"
-            className="grid size-10 place-items-center rounded-full border border-[#d8d3ca] text-[#4b4941] transition hover:bg-[#ede9e0] hover:text-[#282820] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08666c]">
+            className="grid size-10 place-items-center rounded-full border border-[#dfe3ef] text-muted transition hover:bg-[#eaedf6] hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
             <Paperclip aria-hidden="true" className="size-4.5" />
           </button>
           <select aria-label="Job category" className="workspace-input" value={category} onChange={event => setCategory(event.target.value as NeuroJob['category'])}>
@@ -215,15 +216,19 @@ export function NewJobView({ onStarted, onAskCodex }: {
           </button>
         </div>
       </form>
-      <section aria-label="Job ideas" className="grid gap-2 sm:grid-cols-2">
-        {ideas.map(({ icon: Icon, title, prompt }) => <button key={title} type="button" onClick={() => setDraft(prompt)}
-          className="workspace-card flex gap-3 p-3 text-left transition hover:border-[#8bb6ae] focus-visible:outline-2 focus-visible:outline-[#08666c]">
-          <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#08666c]" />
-          <span><span className="block text-sm font-semibold">{title}</span><span className="mt-0.5 block text-xs leading-relaxed text-[#665f54]">{prompt}</span></span>
-        </button>)}
+      <section aria-labelledby="job-ideas-title">
+        <h2 id="job-ideas-title" className="mb-2.5 text-sm font-semibold text-ink">Job ideas</h2>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {ideas.map(({ icon: Icon, title, prompt }) => <button key={title} type="button" onClick={() => setDraft(prompt)}
+            className="workspace-card group flex items-start gap-3 p-3.5 text-left transition hover:border-[#d3c9fa] focus-visible:outline-2 focus-visible:outline-accent">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-lavender text-accent"><Icon aria-hidden="true" className="size-4" /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{title}</span><span className="mt-0.5 block text-xs leading-relaxed text-muted">{prompt}</span></span>
+            <ArrowRight aria-hidden="true" className="mt-0.5 hidden size-4 shrink-0 text-subtle group-hover:text-accent sm:block" />
+          </button>)}
+        </div>
       </section>
       <div className="flex flex-wrap justify-center gap-2">
-        {!connected.length && <button type="button" className="workspace-button" onClick={() => { setEditingModel(null); setIsConnectModalOpen(true); }}>Connect an agent</button>}
+        {!connected.length && <button type="button" className="workspace-button" onClick={onManageConnections}><Plug aria-hidden="true" className="size-4" /> Connect an agent</button>}
         <button type="button" className="workspace-button" onClick={onAskCodex}><MessageSquare aria-hidden="true" className="size-4" /> Ask Codex</button>
       </div>
     </div>

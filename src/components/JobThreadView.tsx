@@ -95,18 +95,18 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
   return (
     <div className="mx-auto max-w-[820px] space-y-6">
       <button type="button" onClick={onBack} className="workspace-button"><ArrowLeft aria-hidden="true" className="size-4" /> Timeline</button>
-      <header className="space-y-3 border-b border-[#e7e2d9] pb-5">
+      <header className="space-y-3 border-b border-line pb-5">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e9f0ea] text-[#256457]"><Bot aria-hidden="true" className="size-4" /></span>
           <span className="font-medium">{agent?.name || job.assignedToName || 'Unassigned'}</span>
-          <span className="text-xs text-[#665f54]">{job.modelOverride ? `${job.modelOverride} · ` : ''}{job.category}{Number.isFinite(jobTime) ? ` · ${new Date(jobTime).toLocaleString()}` : ''}</span>
+          <span className="text-xs text-muted">{job.modelOverride ? `${job.modelOverride} · ` : ''}{job.category}{Number.isFinite(jobTime) ? ` · ${new Date(jobTime).toLocaleString()}` : ''}</span>
           <div className="ml-auto"><JobStatus status={status} /></div>
         </div>
         <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-4xl">{job.title}</h1>
         <ol aria-label="Progress" className="flex flex-wrap gap-2">
           {['Queued', 'Agent run', 'Finished'].map((label, index) => <li key={label}
             aria-current={index === stage ? 'step' : undefined}
-            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${index === stage ? 'border-[#08666c] bg-[#e9f2ed] font-semibold text-[#08666c]' : 'border-[#e0dace] text-[#665f54]'}`}>
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${index === stage ? 'border-accent bg-lavender font-semibold text-accent' : 'border-line text-muted'}`}>
             {index < stage && <Check aria-hidden="true" className="size-3" />}{label}
           </li>)}
         </ol>
@@ -121,8 +121,8 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
         {working && <WorkingMessage name={agent?.name || 'Agent'} steps={liveSteps} seconds={seconds} />}
         {activity.length > 0 && (
           <details className="workspace-card p-3.5 text-sm">
-            <summary className="cursor-pointer font-medium text-[#4b4941]">Job activity · {activity.length}</summary>
-            <ul className="mt-3 space-y-2 border-l border-[#e7e2d9] pl-3 text-xs text-[#665f54]">
+            <summary className="cursor-pointer font-medium text-muted">Job activity · {activity.length}</summary>
+            <ul className="mt-3 space-y-2 border-l border-line pl-3 text-xs text-muted">
               {activity.map((entry, index) => <li key={index}>{entry.message}</li>)}
             </ul>
           </details>
@@ -147,10 +147,10 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
               <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[#922d1d]" />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-[#922d1d]">{failure?.author || job.assignedToName || 'The agent'} couldn't run this job</p>
-                <p className="mt-1 text-sm break-words text-[#4b4941]">
+                <p className="mt-1 text-sm break-words text-muted">
                   {failure?.message || 'No reason was recorded. Check the agent in Connections, then try again.'}
                 </p>
-                {!agent && <p className="mt-1 text-sm text-[#4b4941]">Pick an agent that can run it below.</p>}
+                {!agent && <p className="mt-1 text-sm text-muted">Pick an agent that can run it below.</p>}
               </div>
               {canRun && !conversation.length && (
                 <button type="button" onClick={() => void send()} className="workspace-primary min-h-9"><Play aria-hidden="true" className="size-4" /> Retry</button>
@@ -160,20 +160,20 @@ export function JobThreadView({ job, startOnOpen, onBack }: { job: NeuroJob; sta
         })()}
       </section>
 
-      <form className="sticky bottom-3 z-10 space-y-2 rounded-3xl border border-[#d8d3ca] bg-[#fffdfa] p-3 shadow-[0_8px_30px_#26251e14] transition focus-within:border-[#8bb6ae] focus-within:ring-4 focus-within:ring-[#e7efe7] sm:bottom-5" onSubmit={event => { event.preventDefault(); if (canRun && !busy && draft.trim()) void send(draft.trim()); }}>
+      <form className="sticky bottom-3 z-10 space-y-2 rounded-3xl border border-[#dfe3ef] bg-white p-3 shadow-[0_8px_30px_#26251e14] transition focus-within:border-[#cfc4fa] focus-within:ring-4 focus-within:ring-[#e7efe7] sm:bottom-5" onSubmit={event => { event.preventDefault(); if (canRun && !busy && draft.trim()) void send(draft.trim()); }}>
         <label htmlFor="job-reply" className="sr-only">Reply to agent</label>
         <textarea id="job-reply" rows={2} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={submitOnEnter} disabled={!canRun}
-          placeholder={agent ? `Reply to ${agent.name}…` : 'Assign an agent to send a reply'} className="block max-h-60 min-h-12 w-full resize-none bg-transparent px-2 pt-1 text-[15px] leading-6 outline-none placeholder:text-[#8a8478] disabled:opacity-60 [field-sizing:content]" />
+          placeholder={agent ? `Reply to ${agent.name}…` : 'Assign an agent to send a reply'} className="block max-h-60 min-h-12 w-full resize-none bg-transparent px-2 pt-1 text-[15px] leading-6 outline-none placeholder:text-subtle disabled:opacity-60 [field-sizing:content]" />
         {error && <p role="alert" className="px-2 text-sm text-[#922d1d]">{error}</p>}
         <div className="flex flex-wrap items-center gap-2 pl-2">
-          <span className="text-xs text-[#8a8478]">{working ? 'The agent is working…' : <><span className="hidden sm:inline">Enter to send · Shift+Enter for a new line · </span>{jobStatusLabels[job.status]}</>}</span>
+          <span className="text-xs text-subtle">{working ? 'The agent is working…' : <><span className="hidden sm:inline">Enter to send · Shift+Enter for a new line · </span>{jobStatusLabels[job.status]}</>}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {canRun && !busy && !conversation.length && job.status !== 'completed' && job.status !== 'failed' &&
               <button type="button" className="workspace-button" onClick={() => void send()}><Play aria-hidden="true" className="size-4" /> Run job</button>}
             {job.status === 'paused' ? <button type="button" className="workspace-button" onClick={() => void changeStatus(agent ? 'in_progress' : 'queued')}><Play aria-hidden="true" className="size-4" /> Resume</button> :
               !busy && (job.status === 'queued' || job.status === 'in_progress') && <button type="button" className="workspace-button" onClick={() => void changeStatus('paused')}><Pause aria-hidden="true" className="size-4" /> Pause job</button>}
             <button type="submit" disabled={!canRun || working || !draft.trim()} aria-label="Send reply" title="Send reply"
-              className="grid size-9 place-items-center rounded-full bg-[#262922] text-white transition hover:bg-[#3b4236] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08666c] disabled:cursor-not-allowed disabled:bg-[#d8d3ca]">
+              className="grid size-9 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#dfe3ef]">
               {working ? <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" /> : <ArrowUp aria-hidden="true" className="size-4" />}
             </button>
           </div>

@@ -6,7 +6,7 @@ export type ModelRuntime =
   | 'Kubernetes Cluster';
 
 export const MODEL_PROVIDERS = [
-  'Codex CLI', 'Claude Code', 'Local model', 'Hermes', 'OpenClaw', 'Ollama', 'vLLM', 'Gemini', 'Anthropic', 'DeepSeek', 'OpenAI-Compatible',
+  'Codex CLI', 'Claude Code', 'Local model', 'Hermes', 'OpenClaw', 'Ollama', 'vLLM', 'Gemini', 'Anthropic', 'Grok', 'DeepSeek', 'OpenAI-Compatible',
 ] as const;
 
 /** Codex and Claude Code run on the person's own computer (through the AgentHub connector), not behind a URL. */

@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 const IS_WINDOWS = process.platform === 'win32';
 const MAX_RUNS = 2;
 const PACKAGES = { codex: '@openai/codex', claude: '@anthropic-ai/claude-code' };
@@ -27,16 +27,25 @@ export const shellArgs = args => (IS_WINDOWS ? args.map(a => (/[\s"&|<>^]/.test(
 
 function run(cmd, args, timeout = 15_000) {
   const result = spawnSync(cmd, shellArgs(args), { encoding: 'utf8', timeout, shell: IS_WINDOWS, windowsHide: true });
-  return { ok: result.status === 0, out: `${result.stdout || ''}${result.stderr || ''}`.trim() };
+  return { ok: result.status === 0, stdout: result.stdout || '', out: `${result.stdout || ''}${result.stderr || ''}`.trim() };
 }
 
 function safeName(name) {
   return path.basename(String(name)).replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file';
 }
 
-function claudeSignedIn() {
+function claudeAuthStatus() {
+  const { stdout } = run('claude', ['auth', 'status'], 5000);
+  try {
+    const status = JSON.parse(stdout);
+    if (typeof status?.loggedIn === 'boolean') return status.loggedIn;
+  } catch { /* older versions don't have this subcommand */ }
+  return undefined;
+}
+
+function legacyClaudeSignedIn() {
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY) return true;
-  if (process.platform === 'darwin') return run('security', ['find-generic-password', '-s', 'Claude Code-credentials'], 5000).ok;
+  if (process.platform === 'darwin' && run('security', ['find-generic-password', '-s', 'Claude Code-credentials'], 5000).ok) return true;
   const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   return fs.existsSync(path.join(configDir, '.credentials.json'));
 }
@@ -59,10 +68,18 @@ function removeClaudeTranscript(dir) {
 export function startConnector(options) {
   const server = options.server.replace(/\/+$/, '');
   const log = options.log ?? (() => {});
+  // The installer can add the launcher here while this process still has its original PATH.
+  const nativeBin = path.join(os.homedir(), '.local', 'bin');
+  const pathParts = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  if (!pathParts.includes(nativeBin)) process.env.PATH = [...pathParts, nativeBin].join(path.delimiter);
   let stopped = false;
   let activity = '';
+  let hasClaudeAuthCommand = false;
   const running = new Map();
   const latestCache = {};
+  // After an update that ran fine but left the version unchanged, the updater knows best (for example
+  // Claude Code on its "stable" channel): treat that version as current so Update doesn't come back.
+  const upToDate = {};
 
   async function api(method, route, body) {
     const res = await fetch(`${server}${route}`, {
@@ -78,29 +95,50 @@ export function startConnector(options) {
     return res;
   }
 
-  function latestVersion(harness) {
+  async function latestVersion(harness) {
     const cached = latestCache[harness];
-    if (cached && Date.now() - cached.at < 6 * 3600_000) return cached.version;
+    if (cached && Date.now() - cached.at < (cached.version ? 6 * 3600_000 : 5 * 60_000)) return cached.version;
     const result = run('npm', ['view', PACKAGES[harness], 'version'], 20_000);
-    const version = result.ok ? result.out.split('\n').pop().trim() : undefined;
+    let version = result.ok ? result.stdout.trim() : undefined;
+    if (harness === 'claude' && !version) {
+      // The native install can be present without npm on the computer.
+      version = await fetch('https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest', { signal: AbortSignal.timeout(5000) })
+        .then(async response => response.ok ? (await response.json()).version : undefined).catch(() => undefined);
+    }
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) version = undefined;
     latestCache[harness] = { version, at: Date.now() };
     return version;
   }
 
-  function detect() {
+  async function detect() {
+    const [codexLatest, claudeLatest] = await Promise.all([latestVersion('codex'), latestVersion('claude')]);
     const harnesses = {};
     const codex = run('codex', ['--version']);
     const codexLogin = codex.ok ? run('codex', ['login', 'status']).out : '';
     harnesses.codex = codex.ok
-      ? { installed: true, version: codex.out.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0], signedIn: /logged in/i.test(codexLogin) && !/not logged in/i.test(codexLogin), latest: latestVersion('codex') }
-      : { installed: false, latest: latestVersion('codex') };
+      ? { installed: true, version: codex.out.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0], signedIn: /logged in/i.test(codexLogin) && !/not logged in/i.test(codexLogin), latest: codexLatest }
+      : { installed: false, latest: codexLatest };
     const claude = run('claude', ['--version']);
+    const claudeAuth = claude.ok ? claudeAuthStatus() : undefined;
+    hasClaudeAuthCommand = claudeAuth !== undefined;
     harnesses.claude = claude.ok
-      ? { installed: true, version: claude.out.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0], signedIn: claudeSignedIn(), latest: latestVersion('claude') }
-      : { installed: false, latest: latestVersion('claude') };
+      ? { installed: true, version: claude.out.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0], signedIn: claudeAuth ?? legacyClaudeSignedIn(), latest: claudeLatest }
+      : { installed: false, latest: claudeLatest };
+    for (const [id, h] of Object.entries(harnesses)) {
+      const checked = upToDate[id];
+      if (checked && h.version === checked.installed && h.latest === checked.available) h.latest = h.version;
+    }
     const platform = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform] || process.platform;
     const npm = run('npm', ['--version']).ok;
-    return { hostname: os.hostname(), platform, connectorVersion: VERSION, client: options.client ?? 'terminal', node: npm ? process.versions.node : undefined, npm, harnesses };
+    return { hostname: os.hostname(), platform, connectorVersion: VERSION, client: options.client ?? 'terminal', node: npm ? process.versions.node : undefined, npm, harnesses, processes: runningAgents() };
+  }
+
+  /** Where a CLI lives (symlinks resolved), to pick the right updater. */
+  function whereIs(cmd) {
+    const found = run(IS_WINDOWS ? 'where' : 'which', [cmd], 5000);
+    const first = found.ok ? found.out.split(/\r?\n/)[0].trim() : '';
+    if (!first) return '';
+    try { return fs.realpathSync(first); } catch { return first; }
   }
 
   // ── Local model apps (Ollama, LM Studio, llama.cpp server) on this computer ──
@@ -126,14 +164,50 @@ export function startConnector(options) {
     return runtimes;
   }
 
-  async function report() {
+  /**
+   * Agent apps running on this computer right now, found by process name. Only names are reported:
+   * never command lines, paths or anything else about other programs.
+   */
+  const AGENT_PROCESSES = [
+    // Case-sensitive: the Claude desktop app is "Claude" / "Claude.exe", Claude Code is lowercase.
+    ['claude', /(^|[\\/])claude(\.exe)?(\s|$)|@anthropic-ai[\\/]claude-code|[\\/]claude[\\/]versions[\\/]/],
+    ['codex', /(^|[\\/])codex(\.exe)?(\s|$)|@openai[\\/]codex/i],
+    ['grok', /(^|[\\/])grok(\.exe)?(\s|$)|grok-cli/i],
+    ['ollama', /(^|[\\/])ollama(\.exe)?(\s|$)/i],
+    ['lmstudio', /lm studio|(^|[\\/])lms(\.exe)?(\s|$)/i],
+    ['llama.cpp', /(^|[\\/])llama-server(\.exe)?(\s|$)/i],
+    ['hermes', /(^|[\\/])hermes(\.exe)?(\s|$)|hermes-agent/i],
+    ['openclaw', /(^|[\\/])openclaw(\.exe)?(\s|$)/i],
+  ];
+  function runningAgents() {
+    const list = IS_WINDOWS ? run('tasklist', ['/fo', 'csv', '/nh'], 8000) : run('ps', ['-A', '-o', 'args='], 8000);
+    if (!list.ok) return [];
+    const lines = list.out.split(/\r?\n/).map(line => (IS_WINDOWS ? line.split('","')[0].replace(/^"/, '') : line))
+      // This connector's own jobs and checks aren't "running agents".
+      .filter(line => !/agenthub/i.test(line) && !/\s--version(\s|$)/.test(line));
+    return AGENT_PROCESSES.filter(([, pattern]) => lines.some(line => pattern.test(line))).map(([id]) => id);
+  }
+
+  async function sendReport() {
     try {
-      const detected = { ...detect(), runtimes: await detectRuntimes() };
-      await api('POST', '/api/connector/report', { ...detected, activity });
-      options.onStatus?.({ state: 'online', report: detected });
+      if (stopped) return false;
+      const [detected, runtimes] = await Promise.all([detect(), detectRuntimes()]);
+      const report = { ...detected, runtimes };
+      const res = await api('POST', '/api/connector/report', { ...report, activity });
+      if (!res.ok) throw new Error(`Report request failed (${res.status}).`);
+      options.onStatus?.({ state: 'online', report });
+      return true;
     } catch (error) {
       if (!stopped) { options.onStatus?.({ state: 'offline', error: error.message }); log('Could not reach AgentHub:', error.message); }
+      return false;
     }
+  }
+  // One report at a time, in order. Otherwise a slow report started before an update (it waits on the
+  // local model apps) could arrive after the one made once it finished, and bring back the old version.
+  let reporting = Promise.resolve();
+  function report() {
+    reporting = reporting.then(sendReport);
+    return reporting;
   }
 
   async function runJob(command) {
@@ -259,7 +333,6 @@ export function startConnector(options) {
     }
   }
 
-  /** The fixed install/sign-in commands. Nothing here comes from the server. */
   /**
    * The fixed install/sign-in commands. Nothing here comes from the server.
    * `shell` is only for npm/codex/claude, which are .cmd files on Windows; PowerShell and bash
@@ -270,16 +343,36 @@ export function startConnector(options) {
     if (kind === 'login') {
       return harness === 'codex'
         ? { kind, harness, cmd: 'codex', args: ['login'], shell: IS_WINDOWS, title: 'Sign in to Codex: finish in the browser window that opens' }
-        : { kind, harness, cmd: 'claude', args: [], shell: IS_WINDOWS, title: 'Claude Code sign-in: type /login, finish in your browser, then type /exit' };
+        : { kind, harness, cmd: 'claude', args: hasClaudeAuthCommand ? ['auth', 'login'] : [], shell: IS_WINDOWS,
+          title: hasClaudeAuthCommand ? 'Claude Code sign-in' : 'Claude Code sign-in: type /login, finish in your browser, then type /exit' };
     }
     const pkg = `${PACKAGES[harness]}@latest`;
-    if (run('npm', ['--version']).ok) return { kind, harness, cmd: 'npm', args: ['install', '-g', pkg], shell: IS_WINDOWS, title: `${verb} ${NAMES[harness]}` };
-    // Claude Code has an official installer that doesn't need Node.js.
+    if (kind === 'update') {
+      // Update with the tool that installed it. Running npm over a native or Homebrew install adds a
+      // second copy that the PATH never reaches, so the old version stays and Update keeps coming back.
+      const location = whereIs(harness);
+      if (harness === 'claude') {
+        const cask = location.match(/[\\/]Caskroom[\\/](claude-code(?:@latest)?)[\\/]/i)?.[1];
+        if (cask) return { kind, harness, cmd: 'brew', args: ['upgrade', '--cask', cask], shell: false, title: 'Updating Claude Code' };
+        if (IS_WINDOWS && /[\\/]WinGet[\\/](?:Packages[\\/])?Anthropic\.ClaudeCode(?:_|[\\/])/i.test(location)) {
+          return { kind, harness, cmd: 'winget', args: ['upgrade', '--id', 'Anthropic.ClaudeCode', '--exact'], shell: false, title: 'Updating Claude Code' };
+        }
+        const npmInstall = /[\\/]@anthropic-ai[\\/]claude-code[\\/]/i.test(location)
+          || (IS_WINDOWS && location.endsWith('.cmd') && fs.existsSync(path.join(path.dirname(location), 'node_modules', ...PACKAGES.claude.split('/'))));
+        return npmInstall
+          ? { kind, harness, cmd: 'npm', args: ['install', '-g', pkg], shell: IS_WINDOWS, title: 'Updating Claude Code' }
+          : { kind, harness, cmd: 'claude', args: ['update'], shell: IS_WINDOWS, title: 'Updating Claude Code' };
+      }
+      if (/[\\/](Cellar|Caskroom)[\\/]codex[\\/]/i.test(location)) {
+        return { kind, harness, cmd: 'brew', args: ['upgrade', /Caskroom/i.test(location) ? '--cask' : '--formula', 'codex'], shell: false, title: 'Updating Codex' };
+      }
+    }
     if (harness === 'claude') {
       return IS_WINDOWS
         ? { kind, harness, cmd: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], shell: false, title: `${verb} Claude Code` }
         : { kind, harness, cmd: 'bash', args: ['-c', 'curl -fsSL https://claude.ai/install.sh | bash'], shell: false, title: `${verb} Claude Code` };
     }
+    if (run('npm', ['--version']).ok) return { kind, harness, cmd: 'npm', args: ['install', '-g', pkg], shell: IS_WINDOWS, title: `${verb} ${NAMES[harness]}` };
     // Codex needs Node.js. Install it with the system's package manager when there is one.
     if (IS_WINDOWS && run('winget', ['--version']).ok) {
       const script = [
@@ -321,6 +414,7 @@ export function startConnector(options) {
         if (!job) {
           result = { exitCode: null, error: 'Codex needs Node.js. Install the LTS version from nodejs.org on this computer, then click Install again.' };
         } else {
+          const before = type === 'update' ? run(harness, ['--version']).out.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0] : undefined;
           activity = job.title.split(':')[0];
           void report();
           // Hosts return an exit code, or { exitCode, detail } with the last lines of output.
@@ -328,6 +422,27 @@ export function startConnector(options) {
           const code = typeof outcome === 'number' || outcome === null ? outcome : outcome.exitCode;
           const detail = outcome && typeof outcome === 'object' && outcome.detail ? `: ${outcome.detail}` : '.';
           result = { exitCode: code, error: code === 0 ? undefined : `${job.title.split(':')[0]} failed${detail}` };
+          if (type === 'update' && code === 0) {
+            delete latestCache[harness];
+            delete upToDate[harness];
+            const updated = run(harness, ['--version']);
+            const after = updated.ok ? updated.out.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0] : undefined;
+            if (!after) {
+              result = { exitCode: 1, error: `${NAMES[harness]} could not be found after updating. Check the installation on this computer and scan again.` };
+            } else if (after === before) {
+              if (job.cmd === 'npm') {
+                result = { exitCode: 1, error: `${NAMES[harness]} is still ${after}: another copy at ${whereIs(harness) || 'an earlier place on the PATH'} comes first. Update or remove that copy, then click Check again.` };
+              } else {
+                upToDate[harness] = { installed: after, available: await latestVersion(harness) };
+              }
+            }
+          }
+          if (type === 'install' && code === 0 && !run(harness, ['--version']).ok) {
+            result = { exitCode: 1, error: `${NAMES[harness]} could not be found after installing. Check the installation on this computer and scan again.` };
+          }
+          if (type === 'login' && harness === 'claude' && hasClaudeAuthCommand && code === 0 && claudeAuthStatus() !== true) {
+            result = { exitCode: 1, error: 'Claude Code still reports that it is signed out. Finish signing in on the computer and scan again.' };
+          }
         }
       } else if (type !== 'check') {
         result = { exitCode: null, error: 'Unknown request.' };
@@ -337,8 +452,11 @@ export function startConnector(options) {
     } finally {
       activity = '';
     }
+    // Report the new state first, so AgentHub never shows the old version after "done".
+    if (type !== 'run' && !await report() && result.exitCode === 0) {
+      result = { exitCode: 1, error: 'AgentHub could not refresh this computer after the request. Scan for agents again.' };
+    }
     await api('POST', `/api/connector/commands/${command.id}/done`, result).catch(() => {});
-    if (type !== 'run') await report();
   }
 
   async function loop() {

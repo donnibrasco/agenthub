@@ -22,7 +22,9 @@ function NeuroApp() {
   const [thread, setThread] = useState<{ id: string; run: boolean } | null>(null);
   const chatOrigin = useRef<{ button: HTMLButtonElement; scrollY: number; tab: typeof activeTab } | null>(null);
   const timelineScroll = useRef(0);
-  const showHeader = activeTab !== 'timeline' && activeTab !== 'new-chat';
+  const showWorkspaceActions = activeTab !== 'timeline' && activeTab !== 'new-chat';
+  const showSearch = activeTab === 'agents' || activeTab === 'dashboards' || activeTab === 'jobs' || activeTab === 'workflows';
+  const showChatButton = showWorkspaceActions && activeTab !== 'agents';
   const selectedJob = thread && jobs.find(job => job.id === thread.id);
 
   function navigate(tab: ActiveTab) {
@@ -61,31 +63,32 @@ function NeuroApp() {
   return (
     <div className="workspace-page min-h-screen font-sans antialiased">
       <div className={chatOpen ? 'hidden' : 'flex min-h-screen'}>
+        <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:shadow-md">Skip to content</a>
         <NeuroSidebar onNavigate={navigate} />
         <div className="flex min-w-0 flex-1 flex-col">
-          {showHeader && <NeuroHeader />}
-          <main className={`mx-auto w-full min-w-0 max-w-7xl flex-1 space-y-8 p-4 sm:p-6 md:p-8 ${showHeader && activeTab !== 'agents' ? 'pb-24 sm:pb-24 md:pb-24' : ''}`}>
+          <NeuroHeader showSearch={showSearch} showConnect={showChatButton && activeTab !== 'dashboards'} />
+          <main id="workspace-main" tabIndex={-1} className={`mx-auto w-full min-w-0 max-w-[88rem] flex-1 px-3.5 py-5 sm:px-7 sm:py-8 lg:px-9 lg:py-10 ${showChatButton ? 'pb-24 sm:pb-24 lg:pb-24' : ''}`}>
             {activeTab === 'timeline' && (
               <>
                 <div hidden={Boolean(selectedJob)}><TimelineView onNewChat={() => navigate('new-chat')} onOpenJob={openJob} /></div>
                 {selectedJob && thread && <JobThreadView key={selectedJob.id} job={selectedJob} startOnOpen={thread.run} onBack={closeThread} />}
               </>
             )}
-            {activeTab === 'new-chat' && <NewJobView onStarted={openJob} onAskCodex={openChat} />}
-            {activeTab === 'dashboards' && <DashboardView />}
+            {activeTab === 'new-chat' && <NewJobView onStarted={openJob} onAskCodex={openChat} onManageConnections={() => navigate('agents')} />}
+            {activeTab === 'dashboards' && <DashboardView onManageConnections={() => navigate('agents')} />}
             {activeTab === 'agents' && <ConnectionsView onNewChat={() => navigate('new-chat')} />}
             {activeTab === 'jobs' && <JobsManagementView />}
             {activeTab === 'improvements' && <ImprovementsView />}
             {activeTab === 'workflows' && <WorkflowsListView />}
             {activeTab === 'analytics' && <AnalyticsView />}
           </main>
-          <footer className={`mx-auto w-full max-w-7xl px-4 py-4 text-xs text-[#665f54] sm:px-6 md:px-8`}>
-            by AgenticProcess
+          <footer className="mx-auto w-full max-w-[88rem] px-3.5 pb-4 text-xs text-subtle sm:px-7 lg:px-9">
+            AgenticProcess
           </footer>
         </div>
-        {showHeader && activeTab !== 'agents' && (
+        {showChatButton && (
           <button type="button" onClick={openChat}
-            className="workspace-primary fixed right-4 bottom-4 z-[60] rounded-full shadow-lg shadow-[#26251e]/15 sm:bottom-6 sm:right-6">
+            className="workspace-primary fixed right-4 bottom-4 z-40 rounded-full shadow-lg shadow-accent/20 sm:bottom-6 sm:right-6">
             <MessageCircle aria-hidden="true" className="size-4.5" /><span className="sr-only sm:not-sr-only">Ask Codex</span>
           </button>
         )}

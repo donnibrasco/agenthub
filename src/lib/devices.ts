@@ -16,7 +16,9 @@ export interface Device {
   lastSeenAt: string | null;
   online: boolean;
   paired: boolean;
-  report: { node?: string; activity?: string; harnesses?: Partial<Record<Harness, HarnessReport>>; runtimes?: LocalRuntime[] };
+  report: { node?: string; activity?: string; harnesses?: Partial<Record<Harness, HarnessReport>>; runtimes?: LocalRuntime[]; processes?: string[] };
+  /** When the connector last sent a report. */
+  reportedAt?: string | null;
   /** Latest Install / Update / Sign in request per CLI, with its result. */
   actions?: Partial<Record<Harness | 'local', { action: 'install' | 'update' | 'login' | 'check' | 'pull'; model?: string; status: 'running' | 'done' | 'failed'; error?: string; startedAt: string; finishedAt?: string }>>;
 }

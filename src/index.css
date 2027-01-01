@@ -2,8 +2,29 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Geist", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --color-workspace: #f6f7fb;
+  --color-ink: #151a2e;
+  --color-muted: #5c647b;
+  --color-subtle: #6b738a;
+  --color-line: #e6e9f2;
+  --color-accent: #5b42d4;
+  --color-accent-strong: #4b33c0;
+  --color-lavender: #f1edff;
+  --color-positive: #137454;
+  --color-positive-soft: #e7f7ef;
+  --color-rail: #15162a;
+}
+
+@layer base {
+  body {
+    @apply min-h-screen bg-workspace text-ink antialiased;
+  }
+
+  ::selection {
+    @apply bg-[#ded6ff] text-[#372482];
+  }
 }
 
 /* Custom subtle scrollbars for dense telemetry tables and code windows */
@@ -24,23 +45,27 @@
 
 @layer components {
   .workspace-page {
-    @apply min-w-0 bg-[#faf8f4] text-[#282820];
+    @apply min-w-0 bg-workspace text-ink;
     color-scheme: light;
   }
 
   .workspace-card {
-    @apply rounded-2xl border border-[#e7e2d9] bg-[#fffdfa] shadow-[0_1px_2px_#26251e0a];
+    @apply rounded-2xl border border-line bg-white shadow-[0_2px_4px_#151a2e05];
   }
 
   .workspace-primary {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#262922] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#3b4236] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08666c] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-[0_2px_4px_#3d27a624] transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .workspace-button {
-    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-[#d8d3ca] px-3 py-1.5 text-sm font-medium text-[#4b4941] transition hover:bg-[#ede9e0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08666c] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-[#dfe3ef] bg-white px-3 py-1.5 text-sm font-medium text-ink transition hover:border-[#d3c9fa] hover:bg-lavender focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .workspace-input {
-    @apply min-h-9 rounded-lg border border-[#d8d3ca] bg-[#fffdfa] px-3 py-1.5 text-sm text-[#282820] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08666c];
+    @apply min-h-9 rounded-lg border border-[#dfe3ef] bg-white px-3 py-1.5 text-sm text-ink placeholder:text-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+  }
+
+  .workspace-title {
+    @apply text-3xl font-semibold leading-tight tracking-[-0.04em] text-ink sm:text-[2.5rem];
   }
 }

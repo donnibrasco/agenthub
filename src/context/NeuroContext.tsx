@@ -185,13 +185,18 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [improvements, setImprovements] = useState<ImprovementsBundle | null>(null);
   const improvementRequests = useRef(Promise.resolve());
+  const workspaceRequest = useRef(0);
+  const connectionRevision = useRef(0);
 
   const refreshWorkspace = useCallback(async () => {
+    const request = ++workspaceRequest.current;
+    const revision = connectionRevision.current;
     try {
       const res = await workspaceFetch('/api/bootstrap');
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data.models)) setAgents(data.models);
+      if (request !== workspaceRequest.current) return;
+      if (revision === connectionRevision.current && Array.isArray(data.models)) setAgents(data.models);
       if (Array.isArray(data.jobs)) setJobs(data.jobs);
       if (Array.isArray(data.activities)) setActivities(data.activities);
       if (Array.isArray(data.workflows)) setWorkflows(data.workflows);
@@ -235,8 +240,12 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
       const details = Object.values(data?.errors ?? {}).join(' ');
       throw new Error(details || data?.error || 'Could not save the model connection.');
     }
-    setAgents(prev => id ? prev.map(model => model.id === id ? data.model : model) : [data.model, ...prev]);
-    await refreshWorkspace();
+    const saved: NeuroAgent = data.model;
+    ++connectionRevision.current;
+    setAgents(prev => prev.some(model => model.id === saved.id)
+      ? prev.map(model => model.id === saved.id ? saved : model)
+      : [saved, ...prev]);
+    void refreshWorkspace();
   };
 
   const connectModel = (payload: ModelConnectionPayload) => saveModelConnection(payload);
@@ -258,7 +267,11 @@ export function NeuroProvider({ children }: { children: ReactNode }) {
 
   const disconnectModel = async (id: string) => {
     const res = await workspaceFetch(`/api/models/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error('Could not disconnect the model.');
+    if (!res.ok && res.status !== 404) {
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.error || 'Could not remove the agent.');
+    }
+    ++connectionRevision.current;
     setAgents(prev => prev.filter(a => a.id !== id));
     if (activeLaunchAgent?.id === id) setActiveLaunchAgent(null);
     if (editingModel?.id === id) setEditingModel(null);

@@ -135,7 +135,7 @@ function runQuietly(job) {
 }
 
 async function interactive(job) {
-  if (job.kind === 'login' && job.harness === 'claude') {
+  if (job.kind === 'login' && job.harness === 'claude' && job.args.length === 0) {
     openClaudeTerminal();
     notify('Sign in to Claude Code', 'In the Terminal window that opened, type /login, finish in your browser, then type /exit.');
     // The connector re-checks shortly; the person finishes at their own pace.

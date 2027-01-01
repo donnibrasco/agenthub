@@ -73,27 +73,27 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#26251e]/40 backdrop-blur-sm animate-in fade-in duration-200 select-none">
-      <div className="w-full max-w-xl rounded-3xl border border-[#e7e2d9] bg-[#fffdfa] p-6 space-y-5 shadow-2xl text-[#282820] max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-sm animate-in fade-in duration-200 select-none">
+      <div className="w-full max-w-xl rounded-3xl border border-line bg-white p-6 space-y-5 shadow-2xl text-ink max-h-[90vh] overflow-y-auto">
         
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#e7e2d9]">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-[#e9f2eb] text-[#08666c] border border-[#166b66]/25">
+            <div className="p-2 rounded-xl bg-positive-soft text-accent border border-positive/25">
               <Briefcase className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-[#282820] tracking-tight">
+              <h3 className="text-base font-semibold text-ink tracking-tight">
                 Create & Dispatch New Job
               </h3>
-              <p className="text-xs text-[#665f54] mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Centralize autonomous workloads and prevent agents from remaining idle.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-[#665f54] hover:text-[#282820] p-1 rounded-lg"
+            className="text-muted hover:text-ink p-1 rounded-lg"
           >
             <X className="w-5 h-5" />
           </button>
@@ -104,37 +104,37 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
           
           {/* Title */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-[#4b4941]">Job Title / Task Summary *</label>
+            <label className="font-semibold text-muted">Job Title / Task Summary *</label>
             <input
               type="text"
               required
               placeholder="Name this job"
               value={title}
               onChange={e => setTitle(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs"
+              className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink placeholder-subtle focus:outline-none focus:border-accent text-xs"
             />
           </div>
 
           {/* Description */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-[#4b4941]">Description & Objective</label>
+            <label className="font-semibold text-muted">Description & Objective</label>
             <textarea
               rows={2}
               placeholder="Detail what needs to be executed, expected artifacts, and compliance constraints..."
               value={description}
               onChange={e => setDescription(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs resize-none"
+              className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink placeholder-subtle focus:outline-none focus:border-accent text-xs resize-none"
             />
           </div>
 
           {/* Category & Priority Grid */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="font-semibold text-[#4b4941]">Category</label>
+              <label className="font-semibold text-muted">Category</label>
               <select
                 value={category}
                 onChange={e => setCategory(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] text-xs focus:outline-none focus:border-[#08666c]"
+                className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink text-xs focus:outline-none focus:border-accent"
               >
                 <option value="Engineering">Engineering</option>
                 <option value="Communication">Communication</option>
@@ -145,11 +145,11 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-[#4b4941]">Priority Level</label>
+              <label className="font-semibold text-muted">Priority Level</label>
               <select
                 value={priority}
                 onChange={e => setPriority(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] text-xs focus:outline-none focus:border-[#08666c]"
+                className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink text-xs focus:outline-none focus:border-accent"
               >
                 <option value="critical">Critical (Blocking)</option>
                 <option value="high">High</option>
@@ -160,10 +160,10 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
           </div>
 
           {/* Assignee Type Selector */}
-          <div className="space-y-2 pt-1 border-t border-[#e7e2d9]">
-            <label className="font-semibold text-[#4b4941] flex items-center justify-between">
+          <div className="space-y-2 pt-1 border-t border-line">
+            <label className="font-semibold text-muted flex items-center justify-between">
               <span>Assign To (Prevent Idle Latency)</span>
-              <span className="text-xs font-normal text-[#08666c]">
+              <span className="text-xs font-normal text-accent">
                 Tip: Assigning to an idle agent awakens it!
               </span>
             </label>
@@ -175,8 +175,8 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
                 disabled={!agents.length}
                 className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-medium transition-all disabled:opacity-50 ${
                   assigneeType === 'agent'
-                    ? 'bg-[#e9f2eb] border-[#08666c] text-[#08666c] font-semibold shadow-sm'
-                    : 'bg-[#fffdfa] border-[#e7e2d9] text-[#665f54] hover:text-[#282820]'
+                    ? 'bg-positive-soft border-accent text-accent font-semibold shadow-sm'
+                    : 'bg-white border-line text-muted hover:text-ink'
                 }`}
               >
                 <Bot className="w-3.5 h-3.5" />
@@ -190,7 +190,7 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
                 className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-medium transition-all disabled:opacity-50 ${
                   assigneeType === 'user'
                     ? 'bg-[#e8eef6] border-[#2f5d8a] text-[#2f5d8a] font-semibold shadow-sm'
-                    : 'bg-[#fffdfa] border-[#e7e2d9] text-[#665f54] hover:text-[#282820]'
+                    : 'bg-white border-line text-muted hover:text-ink'
                 }`}
               >
                 <User className="w-3.5 h-3.5" />
@@ -202,8 +202,8 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
                 onClick={() => setAssigneeType('unassigned')}
                 className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-medium transition-all disabled:opacity-50 ${
                   assigneeType === 'unassigned'
-                    ? 'bg-[#ede9e0] border-[#b9b3a7] text-[#282820] font-semibold shadow-sm'
-                    : 'bg-[#fffdfa] border-[#e7e2d9] text-[#665f54] hover:text-[#282820]'
+                    ? 'bg-[#eaedf6] border-[#b8bfd3] text-ink font-semibold shadow-sm'
+                    : 'bg-white border-line text-muted hover:text-ink'
                 }`}
               >
                 <AlertCircle className="w-3.5 h-3.5" />
@@ -213,12 +213,12 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
 
             {/* Sub-selectors for chosen assignee type */}
             {assigneeType === 'agent' && (
-              <div className="p-3 rounded-xl bg-[#fffdfa] border border-[#e7e2d9] space-y-2 animate-in fade-in duration-150">
-                <span className="text-xs font-semibold text-[#665f54]">Select Connected Model:</span>
+              <div className="p-3 rounded-xl bg-white border border-line space-y-2 animate-in fade-in duration-150">
+                <span className="text-xs font-semibold text-muted">Select Connected Model:</span>
                 <select
                   value={selectedAgent?.id ?? ''}
                   onChange={e => setSelectedAgentId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#fffdfa] border border-[#d8d3ca] text-[#282820] text-xs focus:outline-none focus:border-[#08666c]"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#dfe3ef] text-ink text-xs focus:outline-none focus:border-accent"
                 >
                   {agents.map(a => (
                     <option key={a.id} value={a.id}>
@@ -226,7 +226,7 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
                     </option>
                   ))}
                 </select>
-                <p className="text-xs text-[#1f6b5f] flex items-center gap-1">
+                <p className="text-xs text-positive flex items-center gap-1">
                   <Zap className="w-3 h-3" />
                   <span>Assigning this job will immediately activate the connected model and rank it on top.</span>
                 </p>
@@ -234,12 +234,12 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
             )}
 
             {assigneeType === 'user' && (
-              <div className="p-3 rounded-xl bg-[#fffdfa] border border-[#e7e2d9] space-y-2 animate-in fade-in duration-150">
-                <span className="text-xs font-semibold text-[#665f54]">Select Team Member:</span>
+              <div className="p-3 rounded-xl bg-white border border-line space-y-2 animate-in fade-in duration-150">
+                <span className="text-xs font-semibold text-muted">Select Team Member:</span>
                 <select
                   value={selectedUser?.id ?? ''}
                   onChange={e => setSelectedUserId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#fffdfa] border border-[#d8d3ca] text-[#282820] text-xs focus:outline-none focus:border-[#2f5d8a]"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#dfe3ef] text-ink text-xs focus:outline-none focus:border-[#2f5d8a]"
                 >
                   {teamMembers.map(u => (
                     <option key={u.id} value={u.id}>
@@ -254,51 +254,51 @@ export function CreateJobModal({ isOpen, onClose }: CreateJobModalProps) {
           {/* Tokens & Deadline */}
           <div className="grid grid-cols-2 gap-3 pt-1">
             <div className="space-y-1.5">
-              <label className="font-semibold text-[#4b4941]">Estimated Tokens Budget</label>
+              <label className="font-semibold text-muted">Estimated Tokens Budget</label>
               <input
                 type="number"
                 value={estimatedTokens}
                 onChange={e => setEstimatedTokens(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] text-xs focus:outline-none focus:border-[#08666c] font-mono"
+                className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink text-xs focus:outline-none focus:border-accent font-mono"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-[#4b4941]">Target SLA / Deadline</label>
+              <label className="font-semibold text-muted">Target SLA / Deadline</label>
               <input
                 type="text"
                 value={deadline}
                 onChange={e => setDeadline(e.target.value)}
                 placeholder="e.g. Within 2 hours"
-                className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] text-xs focus:outline-none focus:border-[#08666c]"
+                className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink text-xs focus:outline-none focus:border-accent"
               />
             </div>
           </div>
 
           {/* Payload Spec */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-[#4b4941]">Payload Spec / Invariant Instructions</label>
+            <label className="font-semibold text-muted">Payload Spec / Invariant Instructions</label>
             <textarea
               rows={2}
               placeholder="Add model inputs or execution instructions"
               value={payloadSpec}
               onChange={e => setPayloadSpec(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs font-mono resize-none"
+              className="w-full px-3 py-2 rounded-xl bg-workspace border border-line text-ink placeholder-subtle focus:outline-none focus:border-accent text-xs font-mono resize-none"
             />
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e7e2d9]">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-line">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#f2eee6] hover:bg-[#ede9e0] text-[#4b4941] text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-xl bg-[#eef0f7] hover:bg-[#eaedf6] text-muted text-xs font-semibold transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#08666c] hover:bg-[#0a7a80] text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
+              className="px-5 py-2 rounded-xl bg-accent hover:bg-accent-strong text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>Dispatch Job</span>

@@ -200,7 +200,7 @@ export function landingPage({ release, nonce, signedIn = false }: { release: Des
       <div class="card"><span class="ic">${ICON('<path d="M21 12.5 12.6 21a5 5 0 0 1-7.1-7.1l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/>')}</span><h3>Bring your files</h3><p>Drop in screenshots, PDFs, notes and code. Agents that can see images get them; the rest get the text.</p></div>
     </div>
     <div class="agents" aria-label="Works with">
-      <span>Codex</span><span>Claude Code</span><span>Gemini</span><span>Anthropic API</span><span>OpenAI-compatible</span><span>Ollama</span><span>Hermes</span><span>OpenClaw</span><span>DeepSeek</span><span>vLLM</span>
+      <span>Codex</span><span>Claude Code</span><span>Gemini</span><span>Anthropic API</span><span>Grok</span><span>OpenAI-compatible</span><span>Ollama</span><span>Hermes</span><span>OpenClaw</span><span>DeepSeek</span><span>vLLM</span>
     </div>
   </section>
 

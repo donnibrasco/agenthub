@@ -3,13 +3,17 @@ import type { Request, RequestHandler } from 'express';
 import type { NeuroJob } from '../src/context/NeuroContext.tsx';
 import {
   generateConnectionFingerprint,
+  isClaudeCodeProvider,
+  isCodexCliProvider,
   normalizeEndpointDomain,
+  parseLocalAgentEndpoint,
   validateModelConnection,
   validateModelEndpoint,
   type ModelConnectionPayload,
 } from '../src/lib/modelConnection.ts';
 import { ADMIN_USERNAME } from './authStore.ts';
 import type { NeuroDatabase } from './db.ts';
+import type { DeviceHub } from './devices.ts';
 import type { AgentStep } from '../src/lib/agentSteps.ts';
 import { linkAttachments, listJobAttachments, type AgentAttachment } from './attachments.ts';
 import { decryptSecretToken, encryptSecretToken, probeModelEndpoint, runPromptAgainstModel } from './modelProxy.ts';
@@ -45,7 +49,7 @@ export function workspaceRoute(handler: (req: Request) => unknown, status = 200)
   };
 }
 
-export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
+export function workspaceActions(db: NeuroDatabase, workspaceSecret: string, devices?: DeviceHub) {
   const runningJobs = new Set<string>();
   const liveSteps = new Map<string, AgentStep[]>();
   function probeConnection(payload: { endpointUrl?: unknown; provider?: unknown; authToken?: unknown; savedModelId?: unknown }) {
@@ -60,6 +64,24 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
       token = decryptSecretToken(saved.auth_token_encrypted, workspaceSecret);
     }
     return probeModelEndpoint(endpoint, provider, token || undefined);
+  }
+
+  function linkedHarness(provider: string, endpoint: string) {
+    if (!isClaudeCodeProvider(provider) && !isCodexCliProvider(provider)) return null;
+    return db.db.prepare('SELECT id FROM connected_models WHERE provider = ? AND endpoint_url = ? ORDER BY created_at DESC LIMIT 1')
+      .get(provider, endpoint) as { id: string } | undefined;
+  }
+
+  function checkHarnessConnection(provider: string, endpoint: string) {
+    const harness = isClaudeCodeProvider(provider) ? 'claude' : isCodexCliProvider(provider) ? 'codex' : null;
+    if (!harness) return;
+    const device = devices?.get(parseLocalAgentEndpoint(endpoint) ?? '');
+    if (!device?.paired) throw new WorkspaceActionError(409, 'Choose a connected computer in Connections.');
+    if (!device.online) throw new WorkspaceActionError(409, `${device.name} is offline. Start its AgentHub connector and try again.`);
+    const report = device.report.harnesses?.[harness];
+    if (!report?.installed || !report.signedIn) {
+      throw new WorkspaceActionError(409, `Install and sign in to ${provider} on ${device.name} first.`);
+    }
   }
 
   function createModel(payload: ModelConnectionPayload) {
@@ -80,6 +102,16 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
       throw new WorkspaceActionError(400, 'Validation failed', validation.errors);
     }
 
+    return db.transaction(() => {
+      const endpoint = String(payload.endpointUrl).trim();
+      const existing = linkedHarness(provider, endpoint);
+      if (existing) return { model: db.mapModelRow(db.getModelRow(existing.id)!) };
+      checkHarnessConnection(provider, endpoint);
+      return insertModel(payload, provider, runtime);
+    });
+  }
+
+  function insertModel(payload: ModelConnectionPayload, provider: string, runtime: string) {
     const now = new Date();
     const id = `model_${randomUUID()}`;
     const formattedDate =
@@ -162,13 +194,17 @@ export function workspaceActions(db: NeuroDatabase, workspaceSecret: string) {
         ? body.userVote
         : existing.user_vote;
 
-    if (body.name !== undefined || body.modelId !== undefined || body.endpointUrl !== undefined) {
+    if (body.name !== undefined || body.modelId !== undefined || body.endpointUrl !== undefined || body.provider !== undefined) {
       const { valid, errors } = validateModelConnection({
         name: nextName, modelId: nextModel, endpointUrl: nextEndpoint,
         runtime: nextRuntime as ModelConnectionPayload['runtime'],
         provider: nextProvider as ModelConnectionPayload['provider'], category: nextCategory,
       });
       if (!valid) throw new WorkspaceActionError(400, 'Validation failed', errors);
+    }
+    if (nextEndpoint !== existing.endpoint_url || nextProvider !== existing.provider) {
+      if (linkedHarness(nextProvider, nextEndpoint)) throw new WorkspaceActionError(409, 'That computer already has an agent for this CLI.');
+      checkHarnessConnection(nextProvider, nextEndpoint);
     }
 
     const nextDomain = normalizeEndpointDomain(nextEndpoint);

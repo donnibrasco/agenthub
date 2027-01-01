@@ -30,6 +30,8 @@ export interface DeviceReport {
   harnesses?: Partial<Record<Harness, HarnessReport>>;
   /** Local model apps found on the computer (Ollama, LM Studio, llama.cpp server). */
   runtimes?: LocalRuntime[];
+  /** Agent apps running on the computer right now (names only, e.g. "claude", "ollama"). */
+  processes?: string[];
   activity?: string;
 }
 
@@ -64,6 +66,8 @@ export interface Device {
   online: boolean;
   paired: boolean;
   report: DeviceReport;
+  /** When the connector last sent a report (since this server started). */
+  reportedAt: string | null;
 }
 
 interface Command {
@@ -98,6 +102,7 @@ export class DeviceHub {
   private waiters = new Map<string, Response>();
   private commands = new Map<string, Command>();
   private actions = new Map<string, Partial<Record<Harness | 'local', ActionState>>>();
+  private reportedAt = new Map<string, string>();
   private db: NeuroDatabase;
 
   constructor(db: NeuroDatabase) {
@@ -114,16 +119,11 @@ export class DeviceHub {
         report_json TEXT NOT NULL DEFAULT '{}'
       );
     `);
-    // Which CLIs already got an agent automatically (so a revoked agent isn't re-added).
-    try { db.db.exec("ALTER TABLE devices ADD COLUMN auto_agents TEXT NOT NULL DEFAULT ''"); } catch { /* column exists */ }
     // A setup command that was never used leaves a "New computer" entry; drop those after a day.
     const prune = () => db.db.prepare('DELETE FROM devices WHERE last_seen_at IS NULL AND created_at < ?').run(new Date(Date.now() - 24 * 3600_000).toISOString());
     prune();
     setInterval(prune, 6 * 3600_000).unref();
   }
-
-  /** Called once per computer and CLI when it's first installed and signed in. */
-  onHarnessReady?: (device: Device, harness: Harness) => void;
 
   private row(id: string) {
     return this.db.db.prepare('SELECT * FROM devices WHERE id = ?').get(id) as unknown as Row | undefined;
@@ -139,6 +139,7 @@ export class DeviceHub {
       online: this.waiters.has(r.id) || Date.now() - lastSeen < ONLINE_WINDOW_MS,
       report,
       actions: this.actions.get(r.id) ?? {},
+      reportedAt: this.reportedAt.get(r.id) ?? null,
     };
   }
 
@@ -162,10 +163,13 @@ export class DeviceHub {
   }
 
   remove(id: string) {
-    this.db.db.prepare('DELETE FROM devices WHERE id = ?').run(id);
-    // Its Codex, Claude Code and local model agents can't run anywhere else.
-    this.db.db.prepare("DELETE FROM connected_models WHERE endpoint_url IN (?, ?) OR endpoint_url LIKE ?").run(`codex://${id}`, `claude-code://${id}`, `local://${id}/%`);
+    this.db.transaction(() => {
+      this.db.db.prepare('DELETE FROM devices WHERE id = ?').run(id);
+      // Its Codex, Claude Code and local model agents can't run anywhere else.
+      this.db.db.prepare("DELETE FROM connected_models WHERE endpoint_url IN (?, ?) OR endpoint_url LIKE ?").run(`codex://${id}`, `claude-code://${id}`, `local://${id}/%`);
+    });
     this.actions.delete(id);
+    this.reportedAt.delete(id);
     this.waiters.get(id)?.status(401).json({ error: 'This computer was removed from AgentHub.' });
     this.waiters.delete(id);
     for (const cmd of this.queues.get(id) ?? []) this.settle(cmd.id, { exitCode: null, error: 'This computer was removed.' });
@@ -192,18 +196,7 @@ export class DeviceHub {
     this.db.db.prepare(`UPDATE devices SET report_json = ?, platform = ?, connector_version = ?, last_seen_at = ?${name ? ', name = ?' : ''} WHERE id = ?`)
       .run(JSON.stringify(report).slice(0, 20_000), String(report.platform || '').slice(0, 40), String(report.connectorVersion || '').slice(0, 20),
         new Date().toISOString(), ...(name ? [name] : []), id);
-
-    for (const harness of ['codex', 'claude'] as const) {
-      const state = report.harnesses?.[harness];
-      if (!state?.installed || !state.signedIn) continue;
-      const done = (this.db.db.prepare('SELECT auto_agents FROM devices WHERE id = ?').get(id) as { auto_agents?: string } | undefined)?.auto_agents ?? '';
-      if (done.split(',').includes(harness)) continue;
-      this.db.db.prepare('UPDATE devices SET auto_agents = ? WHERE id = ?').run([done, harness].filter(Boolean).join(','), id);
-      const device = this.get(id);
-      if (device) {
-        try { this.onHarnessReady?.(device, harness); } catch { /* adding the agent is a convenience; never fail the report */ }
-      }
-    }
+    this.reportedAt.set(id, new Date().toISOString());
   }
 
   /** Queues work for a computer. Resolves when the connector reports it finished. */
@@ -335,10 +328,14 @@ export class DeviceHub {
         res.status(409).json({ error: `Install Ollama on ${dev.name} to download models from AgentHub.` });
         return;
       }
+      const key = action === 'pull' ? 'local' : harness;
+      if (action !== 'check' && key && dev.actions[key]?.status === 'running') {
+        res.status(409).json({ error: `There is already a request in progress on ${dev.name}.` });
+        return;
+      }
       const payload = action === 'pull' ? { model } : harness ? { harness } : {};
       // Model downloads can be several GB.
       const { done } = this.send(dev.id, action, payload, { timeoutMs: action === 'pull' ? 60 * 60_000 : 15 * 60_000 });
-      const key = action === 'pull' ? 'local' : harness;
       if (key && action !== 'check') {
         const states = this.actions.get(dev.id) ?? {};
         const state: ActionState = { action, status: 'running', startedAt: new Date().toISOString(), ...(action === 'pull' ? { model } : {}) };

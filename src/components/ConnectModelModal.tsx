@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import { useNeuro } from '../context/NeuroContext';
 import {
@@ -18,7 +18,8 @@ import {
   X,
   CheckCircle2,
   Activity,
-  Trash2,
+  Laptop,
+  Save,
   KeyRound,
   AlertCircle,
   Loader2,
@@ -34,6 +35,8 @@ const PROVIDER_DEFAULTS: Record<ModelProvider, { runtime: ModelRuntime; baseUrl:
   vLLM: { runtime: 'Self-Hosted vLLM', baseUrl: 'http://localhost:8000/v1' },
   Gemini: { runtime: 'Cloud API', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' },
   Anthropic: { runtime: 'Cloud API', baseUrl: 'https://api.anthropic.com/v1' },
+  // xAI's API is OpenAI-compatible; keys come from console.x.ai.
+  Grok: { runtime: 'Cloud API', baseUrl: 'https://api.x.ai/v1', modelId: 'grok-4' },
   DeepSeek: { runtime: 'Cloud API', baseUrl: 'https://api.deepseek.com/v1' },
   'OpenAI-Compatible': { runtime: 'Cloud API', baseUrl: 'https://api.openai.com/v1' },
 };
@@ -47,7 +50,6 @@ export function ConnectModelModal() {
     probeEndpoint,
     connectModel,
     updateModelConnection,
-    disconnectModel,
   } = useNeuro();
 
   const [name, setName] = useState('');
@@ -63,6 +65,7 @@ export function ConnectModelModal() {
   const [isPinging, setIsPinging] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const probeVersion = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
   const isCodexCli = isCodexCliProvider(provider);
   const isClaude = isClaudeCodeProvider(provider);
   const isLocal = isLocalAgentProvider(provider);
@@ -98,18 +101,22 @@ export function ConnectModelModal() {
     }
   }, [isConnectModalOpen, editingModel]);
 
-  useEscapeKey(isConnectModalOpen, () => {
-    clearProbe();
-    setIsConnectModalOpen(false);
-    setEditingModel(null);
-  });
-  if (!isConnectModalOpen) return null;
+  useEffect(() => {
+    if (!isConnectModalOpen) return;
+    const previous = document.activeElement;
+    heading.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [isConnectModalOpen]);
 
   const handleClose = () => {
     clearProbe();
     setIsConnectModalOpen(false);
     setEditingModel(null);
   };
+  useEscapeKey(isConnectModalOpen && !isSaving, handleClose);
+  if (!isConnectModalOpen) return null;
 
   const handleSelectProvider = (nextProvider: ModelProvider) => {
     if (nextProvider === provider) return;
@@ -117,7 +124,6 @@ export function ConnectModelModal() {
     setProvider(nextProvider);
     setAuthToken('');
     const preset = PROVIDER_DEFAULTS[nextProvider];
-    if (isLocalAgentProvider(nextProvider)) return;
     if (!editingModel) {
       setRuntime(preset.runtime);
       if (!endpointUrl || endpointUrl === PROVIDER_DEFAULTS[provider].baseUrl) {
@@ -156,7 +162,7 @@ export function ConnectModelModal() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSaving) return;
     const payload = {
@@ -189,312 +195,165 @@ export function ConnectModelModal() {
     }
   };
 
-  const handleDisconnect = async () => {
-    if (!editingModel || isSaving) return;
-    setErrors({});
-    setIsSaving(true);
-    try {
-      await disconnectModel(editingModel.id);
-      handleClose();
-    } catch {
-      setErrors({ request: 'Could not disconnect the model.' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const fieldLabel = 'block text-sm font-medium text-ink';
+  const fieldInput = 'workspace-input w-full min-h-10 aria-invalid:border-[#ba344b]';
+  const title = editingModel ? 'Edit agent connection' : 'Connect an API agent';
+  const modelLabel = isCodexCli ? 'Codex model' : isClaude ? 'Claude model' : isLocal ? 'Local model name' : isAgentGatewayProvider(provider) ? 'Agent ID' : 'Model ID';
+  const modelOptions = pingResult?.modelIds ?? (isClaude ? ['default', 'sonnet', 'opus', 'haiku'] : []);
+  const endpointHelp = provider === 'Hermes'
+    ? 'Enter the Hermes API server URL and its API key.'
+    : provider === 'OpenClaw'
+      ? 'Enable Chat Completions on your gateway and enter its base URL and bearer token.'
+      : 'Use a base URL the AgentHub server can reach. Localhost refers to the server running AgentHub.';
+  const ProviderIcon = isLocal ? Laptop : Plug;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#26251e]/40 backdrop-blur-sm select-none"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="connect-model-modal-title"
-    >
-      <div className="w-full max-w-xl rounded-3xl border border-[#e7e2d9] bg-[#fffdfa] p-6 space-y-5 shadow-2xl text-[#282820] max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#e7e2d9]">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-[#e9f2eb] text-[#1f6b5f] border border-[#166b66]/25">
-              <Plug className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 id="connect-model-modal-title" className="text-base font-semibold text-[#282820] tracking-tight">
-                {editingModel ? 'Manage Connection' : 'Connect an Agent or Model'}
-              </h3>
-              <p className="text-xs text-[#665f54] mt-0.5">
-                {editingModel
-                  ? 'Update the endpoint, runtime, or credential.'
-                  : 'Connect Hermes, OpenClaw, Gemini, or another local or cloud endpoint. Codex and Claude Code are added from a computer in Connections.'}
-              </p>
-            </div>
+    <div role="dialog" aria-modal="true" aria-labelledby="connect-model-modal-title" className="fixed inset-0 z-50 grid place-items-center bg-rail/45 p-3 backdrop-blur-sm sm:p-5">
+      <div className="flex max-h-[92dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line bg-white text-ink shadow-2xl">
+        <header className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-4 sm:px-6 sm:py-5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-lavender text-accent"><ProviderIcon aria-hidden="true" className="size-5" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 ref={heading} id="connect-model-modal-title" tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">{title}</h2>
+            <p className="mt-1 text-sm text-muted">
+              {editingModel ? (isLocal ? editingModel.name : 'Update the connection settings and credentials.') : 'Add a model or agent endpoint to your workspace.'}
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isSaving}
-            className="text-[#665f54] hover:text-[#282820] p-1 rounded-lg transition-colors"
-            aria-label="Close modal"
-          >
-            <X className="w-5 h-5" />
+          <button type="button" onClick={handleClose} disabled={isSaving} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-lavender hover:text-accent disabled:opacity-50">
+            <X aria-hidden="true" className="size-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          {/* Provider Quick Presets */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-[#4b4941] block">Provider</label>
-            <div className="grid grid-cols-3 gap-2">
-              {MODEL_PROVIDERS.filter(p => !isLocalAgentProvider(p) || p === provider).map(p => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => handleSelectProvider(p)}
-                  aria-pressed={provider === p}
-                  className={`py-2 px-2.5 rounded-xl border text-xs font-medium transition-all text-center ${
-                    provider === p
-                      ? 'bg-[#e9f2eb] border-[#08666c] text-[#1f6b5f] font-semibold shadow-sm'
-                      : 'bg-[#fffdfa] border-[#e7e2d9] text-[#665f54] hover:text-[#282820]'
-                  }`}
-                >
-                  {p === 'OpenAI-Compatible' ? 'OpenAI / Compatible' : p === 'Codex CLI' ? 'Codex (ChatGPT)' : p === 'Claude Code' ? 'Claude (subscription)' : p}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Connection Display Name */}
-          <div className="space-y-1.5">
-            <label htmlFor="model-conn-name" className="font-semibold text-[#4b4941] block">
-              Connection Display Name *
-            </label>
-            <input
-              id="model-conn-name"
-              type="text"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="Name this connection"
-              className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs"
-            />
-            {errors.name && (
-              <p className="text-xs text-[#922d1d] flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" />
-                <span>{errors.name}</span>
-              </p>
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+          <fieldset disabled={isSaving} className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
+            {isLocal ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-line bg-[#f8f9fd] p-3 text-sm text-muted">
+                <Laptop aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
+                <p><strong className="font-semibold text-ink">{provider}</strong> runs on the computer selected in Connections.</p>
+              </div>
+            ) : (
+              <div className="space-y-2" role="group" aria-labelledby="model-conn-provider">
+                <p id="model-conn-provider" className={fieldLabel}>Provider</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {MODEL_PROVIDERS.filter(p => !isLocalAgentProvider(p)).map(p => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => handleSelectProvider(p)}
+                      aria-pressed={provider === p}
+                      className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-center text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                        provider === p
+                          ? 'border-[#a696f0] bg-lavender text-accent-strong'
+                          : 'border-line bg-white text-muted hover:border-[#cfc3fb] hover:bg-[#f8f6ff]'
+                      }`}
+                    >
+                      {p === 'OpenAI-Compatible' ? 'OpenAI / Compatible' : p === 'Grok' ? 'Grok (xAI)' : p}
+                    </button>
+                  ))}
+                </div>
+                {!editingModel && <p className="text-xs text-muted">To add Codex CLI or Claude Code, use the computer section in Connections.</p>}
+              </div>
             )}
-          </div>
 
-          {isLocal && <p className="rounded-2xl border border-[#e7e2d9] bg-[#faf8f4] p-3.5 text-sm text-[#4b4941]">This agent runs on one of your computers. Install, sign in, or revoke it from <strong className="font-semibold">Connections</strong>.</p>}
-
-          {/* Runtime Environment + Category */}
-          <div className={`grid grid-cols-1 gap-3 ${isLocal ? '' : 'sm:grid-cols-2'}`}>
-            <div className="space-y-1.5" hidden={isLocal}>
-              <label htmlFor="model-conn-runtime" className="font-semibold text-[#4b4941] block">
-                Hosting Runtime
-              </label>
-              <div className="relative">
-                <select
-                  id="model-conn-runtime"
-                  value={runtime}
-                  onChange={e => setRuntime(e.target.value as ModelRuntime)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] text-xs focus:outline-none focus:border-[#08666c]"
-                >
-                  <option value="Local Workstation">Local Workstation</option>
-                  <option value="Self-Hosted vLLM">Self-Hosted vLLM</option>
-                  <option value="Self-Hosted Server">Self-Hosted Server</option>
-                  <option value="Cloud API">Cloud API</option>
-                  <option value="Kubernetes Cluster">Kubernetes Cluster</option>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1.5">
+                <label htmlFor="model-conn-name" className={fieldLabel}>Display name</label>
+                <input id="model-conn-name" type="text" value={name} onChange={e => setName(e.target.value)}
+                  placeholder="Name this agent" className={fieldInput}
+                  aria-required="true" aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? 'model-conn-name-error' : undefined} />
+                {errors.name && <p id="model-conn-name-error" role="alert" className="text-xs text-[#a4273d]">{errors.name}</p>}
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <label htmlFor="model-conn-category" className={fieldLabel}>Category</label>
+                <select id="model-conn-category" value={category} onChange={e => setCategory(e.target.value)} className={fieldInput}>
+                  <option value="Engineering">Engineering</option>
+                  <option value="Communication">Communication</option>
+                  <option value="Design">Design</option>
+                  <option value="Search">Search</option>
                 </select>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="model-conn-category" className="font-semibold text-[#4b4941] block">
-                Workspace Category
-              </label>
-              <select
-                id="model-conn-category"
-                value={category}
-                onChange={e => setCategory(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] text-xs focus:outline-none focus:border-[#08666c]"
-              >
-                <option value="Engineering">Engineering</option>
-                <option value="Communication">Communication</option>
-                <option value="Design">Design</option>
-                <option value="Search">Search</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Model ID & Endpoint URL */}
-          <div className={`grid grid-cols-1 gap-3 ${isLocal ? '' : 'sm:grid-cols-2'}`}>
-            <div className="space-y-1.5">
-              <label htmlFor="model-conn-id" className="font-semibold text-[#4b4941] block">
-                {isCodexCli ? 'Codex model' : isClaude ? 'Claude model' : provider === 'Local model' ? 'Local model name' : isAgentGatewayProvider(provider) ? 'Target Agent ID *' : 'Target Model ID *'}
-              </label>
-              <input
-                id="model-conn-id"
-                type="text"
-                value={modelId}
-                onChange={e => setModelId(e.target.value)}
-                placeholder={PROVIDER_DEFAULTS[provider].modelId ?? 'Model ID from your provider'}
-                list="available-model-ids"
-                className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] font-mono placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs"
-              />
-              {isCodexCli && <p className="text-[#665f54]">Use “default”, or a model your ChatGPT plan includes, e.g. “gpt-6.2-sol”. If the default isn't available to ChatGPT accounts, AgentHub switches automatically.</p>}
-              {isClaude && <p className="text-[#665f54]">Use “default”, or “sonnet”, “opus” or “haiku”.</p>}
-              <datalist id="available-model-ids">
-                {pingResult?.modelIds?.map(id => <option key={id} value={id} />)}
-              </datalist>
-              {errors.modelId && (
-                <p className="text-xs text-[#922d1d] flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" />
-                  <span>{errors.modelId}</span>
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5" hidden={isLocal}>
-              <label htmlFor="model-conn-url" className="font-semibold text-[#4b4941] block">
-                Endpoint Base URL *
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  id="model-conn-url"
-                  type="text"
-                  value={endpointUrl}
-                  onChange={e => {
-                    clearProbe();
-                    setEndpointUrl(e.target.value);
-                  }}
-                  placeholder={PROVIDER_DEFAULTS[provider].baseUrl}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] font-mono placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={handleTestPing}
-                  disabled={isPinging || isSaving}
-                  className="px-2.5 py-2 rounded-xl bg-[#f2eee6] hover:bg-[#ede9e0] text-[#282820] font-semibold text-xs border border-[#d8d3ca] shrink-0 flex items-center gap-1"
-                  title="Fetch target IDs from this endpoint"
-                >
-                  {isPinging ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5 text-[#1f6b5f]" />}
-                  <span>Find IDs</span>
-                </button>
+            <div className={`grid gap-3 ${isLocal ? '' : 'sm:grid-cols-2'}`}>
+              <div className="min-w-0 space-y-1.5">
+                <label htmlFor="model-conn-id" className={fieldLabel}>{modelLabel}</label>
+                <input id="model-conn-id" type="text" value={modelId} onChange={e => setModelId(e.target.value)}
+                  placeholder={PROVIDER_DEFAULTS[provider].modelId ?? 'ID from your provider'} list="available-model-ids"
+                  className={`${fieldInput} font-mono`} aria-required="true" aria-invalid={Boolean(errors.modelId)}
+                  aria-describedby={errors.modelId ? 'model-conn-id-error' : isCodexCli || isClaude ? 'model-conn-id-help' : undefined} />
+                {isCodexCli && <p id="model-conn-id-help" className="text-xs text-muted">Use “default” or a model available on your ChatGPT plan.</p>}
+                {isClaude && <p id="model-conn-id-help" className="text-xs text-muted">Use “default”, “sonnet”, “opus”, “haiku”, or a model ID available on your Claude plan.</p>}
+                <datalist id="available-model-ids">{modelOptions.map(id => <option key={id} value={id} />)}</datalist>
+                {errors.modelId && <p id="model-conn-id-error" role="alert" className="text-xs text-[#a4273d]">{errors.modelId}</p>}
               </div>
-              {errors.endpointUrl && (
-                <p className="text-xs text-[#922d1d] flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" />
-                  <span>{errors.endpointUrl}</span>
-                </p>
+              {!isLocal && (
+                <div className="min-w-0 space-y-1.5">
+                  <label htmlFor="model-conn-runtime" className={fieldLabel}>Hosting runtime</label>
+                  <select id="model-conn-runtime" value={runtime} onChange={e => setRuntime(e.target.value as ModelRuntime)} className={fieldInput}>
+                    <option value="Local Workstation">Local Workstation</option>
+                    <option value="Self-Hosted vLLM">Self-Hosted vLLM</option>
+                    <option value="Self-Hosted Server">Self-Hosted Server</option>
+                    <option value="Cloud API">Cloud API</option>
+                    <option value="Kubernetes Cluster">Kubernetes Cluster</option>
+                  </select>
+                </div>
               )}
             </div>
-          </div>
 
-          <p className="text-[#665f54]" hidden={isLocal}>
-            {provider === 'Hermes'
-              ? 'Use the Hermes API server URL reachable from AgentHub and enter the Hermes API server key below.'
-              : provider === 'OpenClaw'
-                ? 'Enable Chat Completions on the OpenClaw gateway and use its private URL and bearer token.'
-                : 'Use a hostname or IP that the AgentHub server can reach. Localhost refers to the server or container running AgentHub.'}
-          </p>
+            {!isLocal && (
+              <>
+                <div className="space-y-1.5">
+                  <label htmlFor="model-conn-url" className={fieldLabel}>Endpoint base URL</label>
+                  <div className="flex gap-2">
+                    <input id="model-conn-url" type="text" inputMode="url" value={endpointUrl} onChange={e => { clearProbe(); setEndpointUrl(e.target.value); }}
+                      placeholder={PROVIDER_DEFAULTS[provider].baseUrl} className={`${fieldInput} min-w-0 flex-1 font-mono`}
+                      aria-required="true" aria-invalid={Boolean(errors.endpointUrl)} aria-describedby={errors.endpointUrl ? 'model-conn-url-error' : 'model-conn-url-help'} />
+                    <button type="button" onClick={handleTestPing} disabled={isPinging} className="workspace-button shrink-0">
+                      {isPinging ? <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" /> : <Activity aria-hidden="true" className="size-4" />} {isPinging ? 'Checking…' : 'Find IDs'}
+                    </button>
+                  </div>
+                  <p id="model-conn-url-help" className="text-xs text-muted">{endpointHelp}</p>
+                  {errors.endpointUrl && <p id="model-conn-url-error" role="alert" className="text-xs text-[#a4273d]">{errors.endpointUrl}</p>}
+                </div>
 
-          {pingResult && (
-            <div
-              role="status"
-              className={`p-2.5 rounded-xl border font-mono text-xs flex items-center justify-between gap-2 ${
-                pingResult.reachable
-                  ? 'bg-[#e9f2eb] border-[#166b66]/25 text-[#1f6b5f]'
-                  : 'bg-[#f7eed7] border-[#987529]/25 text-[#8a6418]'
-              }`}
-            >
-              <span className="flex items-center gap-1.5 min-w-0">
-                {pingResult.reachable ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#1f6b5f] shrink-0" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5 text-[#8a6418] shrink-0" />
+                {pingResult && (
+                  <div role="status" className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${pingResult.reachable ? 'border-[#c5eadc] bg-positive-soft text-positive' : 'border-[#f1dda9] bg-[#fff5dd] text-[#815806]'}`}>
+                    <span className="flex min-w-0 items-start gap-2">
+                      {pingResult.reachable ? <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+                      <span>{pingResult.message} {pingResult.modelIds?.length ? `Choose an ID in the ${modelLabel.toLowerCase()} field.` : ''}</span>
+                    </span>
+                    {pingResult.latencyMs > 0 && <span className="shrink-0 text-xs tabular-nums">{pingResult.latencyMs} ms</span>}
+                  </div>
                 )}
-                <span>
-                  {pingResult.message} {pingResult.modelIds?.length ? 'Select an ID from the suggestions or type it in.' : ''}
-                </span>
-              </span>
-              {pingResult.latencyMs > 0 && <span className="font-semibold shrink-0">{pingResult.latencyMs} ms</span>}
+
+                <div className="space-y-1.5 rounded-xl border border-line bg-[#f8f9fd] p-3.5">
+                  <label htmlFor="model-conn-key" className={`${fieldLabel} flex items-center gap-1.5`}><KeyRound aria-hidden="true" className="size-3.5 text-accent" /> API key or bearer token</label>
+                  <input id="model-conn-key" type="password" autoComplete="new-password" value={authToken} onChange={e => { clearProbe(); setAuthToken(e.target.value); }}
+                    placeholder={editingModel ? 'Leave blank to keep the saved key' : 'Enter a key if required'} className={`${fieldInput} font-mono`}
+                    aria-invalid={Boolean(errors.authToken)} aria-describedby={errors.authToken ? 'model-conn-key-error' : 'model-conn-key-help'} />
+                  <p id="model-conn-key-help" className="text-xs text-muted">AgentHub encrypts saved keys on the server.</p>
+                  {errors.authToken && <p id="model-conn-key-error" role="alert" className="text-xs text-[#a4273d]">{errors.authToken}</p>}
+                </div>
+              </>
+            )}
+
+            {isLocal && errors.endpointUrl && <p role="alert" className="text-sm text-[#a4273d]">{errors.endpointUrl}</p>}
+            <div className="space-y-1.5">
+              <label htmlFor="model-conn-desc" className={fieldLabel}>Notes <span className="font-normal text-muted">(optional)</span></label>
+              <textarea id="model-conn-desc" rows={2} value={description} onChange={e => setDescription(e.target.value)}
+                placeholder="What is this agent used for?" className={`${fieldInput} block resize-y py-2.5`} />
             </div>
-          )}
+          </fieldset>
 
-          <div className="p-3.5 rounded-2xl bg-[#fffdfa] border border-[#e7e2d9] space-y-2" hidden={isLocal}>
-            <label htmlFor="model-conn-key" className="font-semibold text-[#4b4941] flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-[#665f54]" />
-              <span>{isClaude ? 'Claude Code token' : 'API key or bearer token'}</span>
-            </label>
-            <input
-              id="model-conn-key"
-              type="password"
-              autoComplete="new-password"
-              value={authToken}
-              onChange={e => {
-                clearProbe();
-                setAuthToken(e.target.value);
-              }}
-              placeholder={isClaude ? (editingModel ? 'Leave blank to keep the saved token' : 'sk-ant-oat01-…') : editingModel ? 'Leave blank to keep the key for this provider and host' : 'Enter a key if your provider requires one'}
-              className="w-full px-3 py-2 rounded-xl bg-[#fffdfa] border border-[#d8d3ca] text-[#282820] font-mono placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs"
-            />
-            {errors.authToken && <p role="alert" className="text-[#922d1d]">{errors.authToken}</p>}
-            <p className="text-[#665f54]">{isClaude ? 'The token is encrypted on the server. It lasts about a year; run setup-token again to replace it.' : 'Saved keys are encrypted on the server.'}</p>
-          </div>
-
-          {/* Description */}
-          <div className="space-y-1.5">
-            <label htmlFor="model-conn-desc" className="font-semibold text-[#4b4941] block">
-              Workload Scope & Notes
-            </label>
-            <textarea
-              id="model-conn-desc"
-              rows={2}
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              placeholder="Describe what repositories, queues, or pipelines this connected model handles..."
-              className="w-full px-3 py-2 rounded-xl bg-[#faf8f4] border border-[#e7e2d9] text-[#282820] placeholder-[#777064] focus:outline-none focus:border-[#08666c] text-xs resize-none"
-            />
-          </div>
-
-          {errors.request && <p role="alert" className="text-[#922d1d]">{errors.request}</p>}
-
-          {/* Footer Actions */}
-          <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#e7e2d9]">
-            <div>
-              {editingModel && (
-                <button
-                  type="button"
-                  onClick={handleDisconnect}
-                  disabled={isSaving}
-                  className="px-3.5 py-2 rounded-xl bg-[#f9ece4] hover:bg-[#f9ece4] border border-[#a44e32]/25 text-[#922d1d] text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Disconnect Model</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleClose}
-                disabled={isSaving}
-                className="px-4 py-2 rounded-xl bg-[#f2eee6] hover:bg-[#ede9e0] text-[#4b4941] text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-5 py-2 rounded-xl bg-[#08666c] hover:bg-[#0a7a80] disabled:cursor-not-allowed disabled:opacity-50 text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
-              >
-                <Plug className="w-3.5 h-3.5" />
-                <span>{isSaving ? 'Saving…' : editingModel ? 'Save Connection' : 'Connect'}</span>
+          <footer className="shrink-0 border-t border-line px-4 py-3.5 sm:px-6">
+            {errors.request && <p role="alert" className="mb-3 break-words rounded-lg bg-[#fff0f2] px-3 py-2 text-sm text-[#a4273d]">{errors.request}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={handleClose} disabled={isSaving} className="workspace-button">Cancel</button>
+              <button type="submit" disabled={isSaving} className="workspace-primary">
+                {isSaving ? <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" /> : editingModel ? <Save aria-hidden="true" className="size-4" /> : <Plug aria-hidden="true" className="size-4" />}
+                {isSaving ? 'Saving…' : editingModel ? 'Save changes' : 'Connect agent'}
               </button>
             </div>
-          </div>
+          </footer>
         </form>
       </div>
     </div>

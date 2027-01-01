@@ -1,11 +1,12 @@
 # Builds the AgentHub desktop installers and publishes them as a GitHub Release.
-# Start it by pushing a tag like desktop-v0.1.0 (or "Run workflow" in the Actions tab).
+# Start it with a desktop-v0.1.0 tag, a release/desktop-v0.1.0 branch, or "Run workflow".
 # The homepage download buttons always point at the latest release's files.
 name: Desktop app release
 
 on:
   push:
     tags: ['desktop-v*']
+    branches: ['release/desktop-v*']
   workflow_dispatch:
     inputs:
       tag:
@@ -14,6 +15,9 @@ on:
 
 permissions:
   contents: write
+
+env:
+  RELEASE_REF: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
@@ -41,11 +45,11 @@ jobs:
       - name: Check the tag matches the pushed app version
         # Stops a build of old code: the tag must equal "version" in desktop/package.json on this commit.
         run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG="${RELEASE_REF#release/}"
           WANT="${TAG#desktop-v}"
           HAVE="$(node -p "require('./package.json').version")"
           echo "Commit ${GITHUB_SHA::7}: desktop/package.json says $HAVE, tag says $WANT"
-          if [ "$WANT" != "$HAVE" ]; then
+          if [ "$TAG" != "desktop-v$HAVE" ]; then
             echo "::error::GitHub has app version $HAVE (commit ${GITHUB_SHA::7}), but you asked for $WANT. Push your latest code to main (git push or Sync), wait for it to finish, then run this workflow again with tag $TAG."
             exit 1
           fi
@@ -83,14 +87,18 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve release tag
+        id: release
+        run: echo "tag=${RELEASE_REF#release/}" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: installers
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: AgentHub ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: AgentHub ${{ steps.release.outputs.tag }}
           make_latest: 'true'
           files: |
             installers/AgentHub-mac.dmg

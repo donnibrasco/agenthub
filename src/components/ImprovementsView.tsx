@@ -37,8 +37,8 @@ function SignalArcGauge({
 
   return (
     <div className={`flex flex-col pb-4 border-b-2 ${accentBorderClass}`}>
-      <div className="flex items-center gap-1.5 text-xs text-[#4b4941] font-medium mb-3">
-        <span className="text-[#665f54]">{icon}</span>
+      <div className="flex items-center gap-1.5 text-xs text-muted font-medium mb-3">
+        <span className="text-muted">{icon}</span>
         <span>{label}</span>
       </div>
 
@@ -80,10 +80,10 @@ function SignalArcGauge({
         </svg>
 
         <div className="-mt-9 text-center">
-          <div className="text-2xl font-semibold font-mono text-[#282820] tracking-tight">
+          <div className="text-2xl font-semibold font-mono text-ink tracking-tight">
             {pct.toFixed(1)}%
           </div>
-          <div className="text-xs text-[#777064] mt-1 flex items-center justify-center gap-1">
+          <div className="text-xs text-subtle mt-1 flex items-center justify-center gap-1">
             <span>{countLabel}</span>
           </div>
         </div>
@@ -148,8 +148,8 @@ function ImproveDialog({ title, children, busy, onClose }: {
     <dialog ref={dialog} aria-labelledby="improve-dialog-title" onCancel={event => {
       event.preventDefault();
       if (!busy) onClose();
-    }} className="workspace-card fixed inset-0 m-auto max-h-[85dvh] w-[min(42rem,calc(100%-2rem))] overflow-y-auto p-5 backdrop:bg-[#26251e]/45">
-      <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#e7e2d9] pb-3">
+    }} className="workspace-card fixed inset-0 m-auto max-h-[85dvh] w-[min(42rem,calc(100%-2rem))] overflow-y-auto p-5 backdrop:bg-ink/45">
+      <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-3">
         <h2 id="improve-dialog-title" className="break-words text-lg font-semibold">{title}</h2>
         <button type="button" aria-label="Close dialog" disabled={busy} onClick={onClose} className="workspace-button min-h-8 shrink-0 px-2">
           <X aria-hidden="true" className="size-4" />
@@ -199,21 +199,21 @@ function SignalDetails({ initial, group }: { initial: SignalPage; group?: Signal
 
   return (
     <div className="space-y-3 text-sm">
-      {group && <p className="break-words text-[#665f54]">{SIGNALS[group.type].label} in {group.repository}</p>}
-      {page && page.frictionSignals.length === 0 && <p className="py-4 text-[#665f54]">No signals recorded in this baseline.</p>}
+      {group && <p className="break-words text-muted">{SIGNALS[group.type].label} in {group.repository}</p>}
+      {page && page.frictionSignals.length === 0 && <p className="py-4 text-muted">No signals recorded in this baseline.</p>}
       {page?.frictionSignals.map(signal => (
-        <article key={signal.id} className="space-y-1.5 rounded-xl border border-[#e7e2d9] p-3">
+        <article key={signal.id} className="space-y-1.5 rounded-xl border border-line p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
             <span className="break-all font-semibold" style={{ color: SIGNALS[signal.kind]?.color }}>{SIGNALS[signal.kind]?.label ?? signal.kind}</span>
-            <span className="text-[#665f54]">{displayTimestamp(signal.timestamp)}</span>
+            <span className="text-muted">{displayTimestamp(signal.timestamp)}</span>
           </div>
           <p className="whitespace-pre-wrap break-words">{signal.message}</p>
-          <p className="break-words text-xs text-[#665f54]">{signal.agentName} · {signal.repository}</p>
-          <p className="break-all text-xs text-[#665f54]">{signal.conversationId ? `Conversation ${signal.conversationId}` : 'Conversation ID unavailable'}</p>
+          <p className="break-words text-xs text-muted">{signal.agentName} · {signal.repository}</p>
+          <p className="break-all text-xs text-muted">{signal.conversationId ? `Conversation ${signal.conversationId}` : 'Conversation ID unavailable'}</p>
         </article>
       ))}
       {error && <p role="alert" className="text-[#922d1d]">{error}</p>}
-      {loading && <p role="status" className="text-[#665f54]">Loading signals…</p>}
+      {loading && <p role="status" className="text-muted">Loading signals…</p>}
       {(page?.nextSignalCursor || (error && !page)) && (
         <button type="button" disabled={loading} className="workspace-button" onClick={() => void loadMore()}>
           {page ? 'Load older signals' : 'Try again'}
@@ -245,7 +245,7 @@ function TelemetrySetup() {
   return (
     <div className="space-y-3 text-sm">
       <p>Send JSON to this endpoint from an agent or integration.</p>
-      <code className="block break-all rounded-lg bg-[#f2eee6] p-3 text-xs">POST {endpoint}</code>
+      <code className="block break-all rounded-lg bg-[#eef0f7] p-3 text-xs">POST {endpoint}</code>
       <p>Set <code>Content-Type: application/json</code> and send the ingest key in the <code>Authorization: Bearer</code> header. Keep the key in your sender’s secret store.</p>
       {key ? (
         <label className="block space-y-1">
@@ -256,7 +256,7 @@ function TelemetrySetup() {
         <button className="workspace-button" type="button" disabled={busy} onClick={() => void revealKey()}>{busy ? 'Loading key…' : 'Reveal ingest key'}</button>
       )}
       {error && <p role="alert" className="text-[#922d1d]">{error}</p>}
-      <pre className="overflow-auto rounded-xl bg-[#f2eee6] p-3 text-xs">{JSON.stringify({
+      <pre className="overflow-auto rounded-xl bg-[#eef0f7] p-3 text-xs">{JSON.stringify({
         type: 'correction',
         repository: 'team/project',
         conversationId: 'session-42',
@@ -264,7 +264,7 @@ function TelemetrySetup() {
         agentName: 'My agent',
         message: 'Verify the selected package before editing.',
       }, null, 2)}</pre>
-      <p className="text-xs text-[#665f54]">Use a stable repository name, reuse the conversation ID for the same session, and reuse the event ID when retrying. Supported types are correction, steering, frustration, message, and heartbeat.</p>
+      <p className="text-xs text-muted">Use a stable repository name, reuse the conversation ID for the same session, and reuse the event ID when retrying. Supported types are correction, steering, frustration, message, and heartbeat.</p>
     </div>
   );
 }
@@ -272,19 +272,19 @@ function TelemetrySetup() {
 function SignalTrend({ days }: { days: DailySignalPoint[] }) {
   const series = { correction: 'correctionsPct', steering: 'steeringPct', frustration: 'frustrationPct' } as const;
   const max = Math.max(1, Math.ceil(Math.max(0, ...days.flatMap(day => SIGNAL_KINDS.map(kind => day[series[kind]])))));
-  if (!days.length) return <p className="border-t border-[#e7e2d9] pt-4 text-sm text-[#665f54]">Daily trends will appear as telemetry arrives.</p>;
+  if (!days.length) return <p className="border-t border-line pt-4 text-sm text-muted">Daily trends will appear as telemetry arrives.</p>;
 
   return (
-    <div className="space-y-2 border-t border-[#e7e2d9] pt-4">
+    <div className="space-y-2 border-t border-line pt-4">
       <h4 className="text-sm font-semibold">Daily signal rates</h4>
-      <p className="text-xs text-[#665f54]">Last {days.length} recorded {days.length === 1 ? 'day' : 'days'} · UTC</p>
+      <p className="text-xs text-muted">Last {days.length} recorded {days.length === 1 ? 'day' : 'days'} · UTC</p>
       {days.length > 1 ? (
-        <div className="grid grid-cols-[auto_1fr] gap-x-3 text-xs text-[#665f54]">
+        <div className="grid grid-cols-[auto_1fr] gap-x-3 text-xs text-muted">
           <div className="flex flex-col justify-between text-right tabular-nums">
             <span>{max}%</span><span>{max / 2}%</span><span>0%</span>
           </div>
-          <div className="relative flex h-28 items-center border-y border-[#e7e2d9]">
-            <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#e7e2d9]" />
+          <div className="relative flex h-28 items-center border-y border-line">
+            <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-line" />
             <svg viewBox="0 0 640 110" preserveAspectRatio="none" role="img" aria-label="Signal rates by recorded day" className="relative h-full w-full overflow-visible">
               {SIGNAL_KINDS.map(kind => <polyline key={kind} fill="none" stroke={SIGNALS[kind].color} strokeWidth="2" vectorEffect="non-scaling-stroke"
                 points={buildChartPolylinePoints(days.map(day => day[series[kind]]), 640, 110, max)} />)}
@@ -294,13 +294,13 @@ function SignalTrend({ days }: { days: DailySignalPoint[] }) {
             <span>{days[0].dateLabel}</span><span>{days.at(-1)?.dateLabel}</span>
           </div>
         </div>
-      ) : <p className="text-xs text-[#665f54]">The trend chart needs telemetry from two days.</p>}
+      ) : <p className="text-xs text-muted">The trend chart needs telemetry from two days.</p>}
       <details className="text-xs">
-        <summary className="cursor-pointer text-[#4b4941]">View daily data</summary>
+        <summary className="cursor-pointer text-muted">View daily data</summary>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-left tabular-nums">
             <thead><tr>{['UTC date', 'Events', 'Corrections', 'Steering', 'Frustration'].map(label => <th key={label} scope="col" className="p-2 font-medium">{label}</th>)}</tr></thead>
-            <tbody>{days.map(day => <tr key={day.dateLabel} className="border-t border-[#e7e2d9]">
+            <tbody>{days.map(day => <tr key={day.dateLabel} className="border-t border-line">
               <th scope="row" className="whitespace-nowrap p-2 font-medium">{day.dateLabel}</th>
               <td className="p-2">{day.messageCount}</td>
               {SIGNAL_KINDS.map(kind => <td key={kind} className="p-2">{day[series[kind]].toFixed(1)}%</td>)}
@@ -396,16 +396,16 @@ export function ImprovementsView() {
 
   return (
     <div className="workspace-card flex min-h-[calc(100vh-8.5rem)] flex-col overflow-hidden xl:flex-row">
-      <aside className="flex w-full shrink-0 flex-col border-b border-[#e7e2d9] p-5 xl:w-[min(34%,21rem)] xl:border-r xl:border-b-0">
+      <aside className="flex w-full shrink-0 flex-col border-b border-line p-5 xl:w-[min(34%,21rem)] xl:border-r xl:border-b-0">
         <h1 className="mt-2 mb-5 text-3xl font-semibold tracking-tight">Improve</h1>
-        <div className="flex items-center justify-between border-b border-[#e7e2d9] pb-3 text-xs font-semibold text-[#665f54]">
+        <div className="flex items-center justify-between border-b border-line pb-3 text-xs font-semibold text-muted">
           <span className="flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#5b4bb0]" /> IMPROVEMENTS</span>
           <span data-testid="pending-improvements-count" className="font-mono">{improvements ? pending : '—'}</span>
         </div>
         {allProposals.length > 0 && <div role="group" aria-label="Filter proposals" className="flex flex-wrap gap-1 pt-3">
           {(['pending', 'applied', 'dismissed', 'all'] as const).map(option => (
             <button type="button" key={option} aria-pressed={filter === option} onClick={() => setFilter(option)}
-              className={`rounded-md px-2 py-1 text-xs font-medium ${filter === option ? 'bg-[#f2eee6]' : 'text-[#665f54] hover:bg-[#faf8f4]'}`}>{option[0].toUpperCase() + option.slice(1)}</button>
+              className={`rounded-md px-2 py-1 text-xs font-medium ${filter === option ? 'bg-[#eef0f7]' : 'text-muted hover:bg-workspace'}`}>{option[0].toUpperCase() + option.slice(1)}</button>
           ))}
         </div>}
         {proposals.length ? (
@@ -413,13 +413,13 @@ export function ImprovementsView() {
             {proposals.map(entry => (
               <li key={entry.id}>
                 <button type="button" aria-current={proposal?.id === entry.id ? 'true' : undefined} onClick={() => setSelected(entry.id)}
-                  className={`w-full rounded-xl border p-3 text-left text-xs ${proposal?.id === entry.id ? 'border-[#5b4bb0]/40 bg-[#f2eee6]' : 'border-[#e7e2d9] hover:bg-[#faf8f4]'}`}>
+                  className={`w-full rounded-xl border p-3 text-left text-xs ${proposal?.id === entry.id ? 'border-[#5b4bb0]/40 bg-[#eef0f7]' : 'border-line hover:bg-workspace'}`}>
                   <span className="flex items-baseline justify-between gap-2 font-medium">
                     <span style={{ color: SIGNALS[entry.kind]?.color }}>{SIGNALS[entry.kind]?.label ?? entry.kind}</span>
-                    <span className="capitalize text-[#665f54]">{entry.status}</span>
+                    <span className="capitalize text-muted">{entry.status}</span>
                   </span>
                   <span className="mt-2 block break-words font-semibold">{entry.title}</span>
-                  <span className="mt-1 block break-all text-[#665f54]">{entry.repository}</span>
+                  <span className="mt-1 block break-all text-muted">{entry.repository}</span>
                 </button>
               </li>
             ))}
@@ -427,7 +427,7 @@ export function ImprovementsView() {
         ) : <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-center">
           <FlowerMarkIcon className="mb-2 size-7 text-[#5b4bb0]" />
           <p className="text-sm font-semibold">{!improvements ? (busy ? 'Loading improvements…' : 'Improvements unavailable') : allProposals.length ? `No ${filter} proposals` : 'No improvements yet'}</p>
-          {improvements && !allProposals.length && <p className="max-w-60 text-xs leading-relaxed text-[#665f54]">A proposal appears after three signals of the same kind in one repository across at least two conversations.</p>}
+          {improvements && !allProposals.length && <p className="max-w-60 text-xs leading-relaxed text-muted">A proposal appears after three signals of the same kind in one repository across at least two conversations.</p>}
         </div>}
       </aside>
 
@@ -440,24 +440,24 @@ export function ImprovementsView() {
           <button type="button" className="workspace-button" disabled={active || !improvements || (!improvements.totalAnalyzedMessages && !totalSignals && !pending)} onClick={() => openPanel({ type: 'reset' })}>Reset baseline</button>
           <button type="button" className="workspace-button sm:ml-auto" disabled={active} onClick={() => openPanel({ type: 'feedback' })}>Share feedback</button>
         </div>
-        {notice && <p role="status" className="rounded-lg border border-[#b9d5c6] bg-[#e9f2eb] px-3 py-2 text-sm text-[#1f6b5f]">{notice}</p>}
+        {notice && <p role="status" className="rounded-lg border border-[#b9d5c6] bg-positive-soft px-3 py-2 text-sm text-positive">{notice}</p>}
         {error && !panel && <p role="alert" className="rounded-lg border border-[#e8c6b6] bg-[#f9ece4] px-3 py-2 text-sm text-[#922d1d]">{error}</p>}
 
         <section aria-labelledby="improve-overview" className="workspace-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <h2 id="improve-overview" className="font-semibold">Telemetry overview</h2>
-              <p className="text-xs text-[#665f54]">AgentHub job replies and events from connected senders</p>
+              <p className="text-xs text-muted">AgentHub job replies and events from connected senders</p>
             </div>
             <button type="button" disabled={active} onClick={() => openPanel({ type: 'setup' })} className="workspace-button">Telemetry setup</button>
           </div>
-          {improvements && <div className="grid grid-cols-2 border-t border-[#e7e2d9]">
-            <button type="button" disabled={active} className="flex flex-col gap-1 border-r border-[#e7e2d9] px-4 py-3 text-left hover:bg-[#faf8f4] disabled:opacity-60" onClick={() => openPanel({ type: 'details' })}>
-              <span className="text-xs font-semibold text-[#665f54]">SIGNALS</span>
+          {improvements && <div className="grid grid-cols-2 border-t border-line">
+            <button type="button" disabled={active} className="flex flex-col gap-1 border-r border-line px-4 py-3 text-left hover:bg-workspace disabled:opacity-60" onClick={() => openPanel({ type: 'details' })}>
+              <span className="text-xs font-semibold text-muted">SIGNALS</span>
               <span className="flex items-center gap-2 text-sm"><Search aria-hidden="true" className="size-4 text-[#216b80]" /><span data-testid="signals-found-count">{totalSignals} found</span></span>
             </button>
-            <button type="button" disabled={active} className="flex flex-col gap-1 px-4 py-3 text-left hover:bg-[#faf8f4] disabled:opacity-60" onClick={() => openPanel({ type: 'clusters' })}>
-              <span className="text-xs font-semibold text-[#665f54]">CLUSTERS</span>
+            <button type="button" disabled={active} className="flex flex-col gap-1 px-4 py-3 text-left hover:bg-workspace disabled:opacity-60" onClick={() => openPanel({ type: 'clusters' })}>
+              <span className="text-xs font-semibold text-muted">CLUSTERS</span>
               <span className="flex items-center gap-2 text-sm"><GitFork aria-hidden="true" className="size-4 text-[#5b4bb0]" /><span data-testid="clusters-forming-count">{forming} forming · {clusters.length - forming} ready</span></span>
             </button>
           </div>}
@@ -466,9 +466,9 @@ export function ImprovementsView() {
         {proposal && <section aria-labelledby="proposal-title" className="workspace-card space-y-3 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="break-words font-mono text-xs text-[#665f54]">{proposal.repository} · {proposal.targetFile}</p>
+              <p className="break-words font-mono text-xs text-muted">{proposal.repository} · {proposal.targetFile}</p>
               <h2 id="proposal-title" className="mt-1 break-words font-semibold">{proposal.title}</h2>
-              <p className="mt-1 text-xs text-[#665f54]">{proposal.occurrences} signals · {proposal.conversations} conversations · {proposal.status}{proposal.detectedAt ? ` · ${displayTimestamp(proposal.detectedAt)}` : ''}</p>
+              <p className="mt-1 text-xs text-muted">{proposal.occurrences} signals · {proposal.conversations} conversations · {proposal.status}{proposal.detectedAt ? ` · ${displayTimestamp(proposal.detectedAt)}` : ''}</p>
             </div>
             {proposal.status === 'pending' && <div className="flex flex-wrap gap-2">
               <button type="button" className="workspace-button" disabled={active}
@@ -477,9 +477,9 @@ export function ImprovementsView() {
                 onClick={() => void runAction('decision', () => resolveImprovement(proposal.id, 'applied'), 'Proposal marked as applied.')}>Mark as applied</button>
             </div>}
           </div>
-          <p className="break-words text-sm text-[#665f54]">{proposal.summary}</p>
-          {proposal.status === 'pending' && <p className="text-xs text-[#665f54]">Review and edit {proposal.targetFile} in your repository, then mark the proposal as applied.</p>}
-          <pre className="whitespace-pre-wrap break-words rounded-lg bg-[#f2eee6] p-3 text-xs leading-relaxed">{proposal.ruleSnippet || proposal.diffAfter}</pre>
+          <p className="break-words text-sm text-muted">{proposal.summary}</p>
+          {proposal.status === 'pending' && <p className="text-xs text-muted">Review and edit {proposal.targetFile} in your repository, then mark the proposal as applied.</p>}
+          <pre className="whitespace-pre-wrap break-words rounded-lg bg-[#eef0f7] p-3 text-xs leading-relaxed">{proposal.ruleSnippet || proposal.diffAfter}</pre>
           <div className="flex flex-wrap gap-2">
             {clusters.some(cluster => cluster.id === proposal.clusterId || (proposal.status === 'pending' && cluster.kind === proposal.kind && cluster.repository === proposal.repository)) &&
               <button type="button" disabled={active} className="workspace-button" onClick={() => openPanel({ type: 'details', group: { repository: proposal.repository, type: proposal.kind } })}>View evidence</button>}
@@ -494,7 +494,7 @@ export function ImprovementsView() {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 id="signal-rates" className="font-semibold">Signal rates</h2>
-              <p className="text-xs text-[#665f54]">Share of {improvements.totalAnalyzedMessages.toLocaleString()} recorded telemetry events</p>
+              <p className="text-xs text-muted">Share of {improvements.totalAnalyzedMessages.toLocaleString()} recorded telemetry events</p>
             </div>
             <button type="button" disabled={active} onClick={() => openPanel({ type: 'details' })} className="workspace-button">
               <Info aria-hidden="true" className="size-4" /> View details
@@ -522,13 +522,13 @@ export function ImprovementsView() {
         {panel.type === 'details' && improvements && <SignalDetails key={panel.group ? JSON.stringify(panel.group) : 'all'} initial={improvements} group={panel.group} />}
         {panel.type === 'clusters' && (
           clusters.length ? <ul className="space-y-2">{clusters.map(cluster => (
-            <li key={cluster.id} className="rounded-lg border border-[#e7e2d9] p-3 text-sm">
+            <li key={cluster.id} className="rounded-lg border border-line p-3 text-sm">
               <span className="block break-words font-medium">{cluster.title}</span>
-              <span className="text-xs capitalize text-[#665f54]">{cluster.status} · {cluster.occurrences} signals · {cluster.conversationCount} conversations</span>
-              {cluster.repository && <button type="button" className="ml-2 text-xs font-medium text-[#08666c] underline"
+              <span className="text-xs capitalize text-muted">{cluster.status} · {cluster.occurrences} signals · {cluster.conversationCount} conversations</span>
+              {cluster.repository && <button type="button" className="ml-2 text-xs font-medium text-accent underline"
                 onClick={() => openPanel({ type: 'details', group: { repository: cluster.repository!, type: cluster.kind } })}>View signals</button>}
             </li>
-          ))}</ul> : <p className="text-sm text-[#665f54]">Clusters appear when signals are recorded for a repository.</p>
+          ))}</ul> : <p className="text-sm text-muted">Clusters appear when signals are recorded for a repository.</p>
         )}
         {panel.type === 'setup' && <TelemetrySetup />}
         {panel.type === 'reset' && <div className="space-y-4">
@@ -546,19 +546,19 @@ export function ImprovementsView() {
           </div>
         </div>}
         {panel.type === 'feedback' && <form className="space-y-3" onSubmit={submitFeedback}>
-          <p className="text-sm text-[#665f54]">Feedback is saved to this workspace.</p>
+          <p className="text-sm text-muted">Feedback is saved to this workspace.</p>
           <label className="block space-y-1 text-sm font-medium">
             <span>Your feedback</span>
             <textarea className="workspace-input block w-full" rows={5} required maxLength={IMPROVEMENT_FEEDBACK_LIMIT} value={feedback}
               onChange={event => { feedbackEventId.current = ''; setFeedback(event.target.value); }} disabled={active} />
           </label>
           <button type="submit" className="workspace-primary" disabled={active || !feedback.trim()}>{busy === 'feedback' ? 'Saving…' : 'Save feedback'}</button>
-          {Boolean(improvements?.feedbackLog.length) && <details className="border-t border-[#e7e2d9] pt-3 text-sm">
+          {Boolean(improvements?.feedbackLog.length) && <details className="border-t border-line pt-3 text-sm">
             <summary className="cursor-pointer">Recent workspace feedback</summary>
             <ul className="mt-2 space-y-2">
-              {improvements?.feedbackLog.map(entry => <li key={entry.id} className="rounded-lg border border-[#e7e2d9] p-3">
+              {improvements?.feedbackLog.map(entry => <li key={entry.id} className="rounded-lg border border-line p-3">
                 <p className="whitespace-pre-wrap break-words">{entry.text}</p>
-                <p className="mt-1 text-xs text-[#665f54]">{displayTimestamp(entry.submittedAt)}</p>
+                <p className="mt-1 text-xs text-muted">{displayTimestamp(entry.submittedAt)}</p>
               </li>)}
             </ul>
           </details>}

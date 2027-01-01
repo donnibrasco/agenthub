@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, Bot, ChevronDown, ChevronRight, Database, Plug, RefreshCw, Search, X } from 'lucide-react';
 import { useNeuro } from '../context/NeuroContext';
-import { Search, Plug, Database, Bot, RefreshCw } from 'lucide-react';
+import { tabLabels } from './NeuroSidebar';
 
 interface SystemHealthResponse {
   ok: boolean;
@@ -14,15 +15,15 @@ interface SystemHealthResponse {
   error?: string;
 }
 
-export function NeuroHeader() {
-  const { searchQuery, setSearchQuery, setIsConnectModalOpen, setEditingModel, agents } = useNeuro();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
-
+export function NeuroHeader({ showSearch, showConnect }: { showSearch: boolean; showConnect: boolean }) {
+  const { activeTab, searchQuery, setSearchQuery, setIsConnectModalOpen, setEditingModel, agents } = useNeuro();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLButtonElement>(null);
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
-  const [isCheckingHealth, setIsCheckingHealth] = useState<boolean>(true);
-  const [isStatusOpen, setIsStatusOpen] = useState<boolean>(false);
+  const [isCheckingHealth, setIsCheckingHealth] = useState(true);
+  const [isStatusOpen, setIsStatusOpen] = useState(false);
 
   const fetchHealth = useCallback(async () => {
     setIsCheckingHealth(true);
@@ -40,219 +41,113 @@ export function NeuroHeader() {
 
   useEffect(() => {
     void fetchHealth();
-    const timer = window.setInterval(() => {
-      void fetchHealth();
-    }, 15000);
+    const timer = window.setInterval(() => { void fetchHealth(); }, 15000);
     return () => window.clearInterval(timer);
   }, [fetchHealth, agents.length]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        if (!inputRef.current?.getClientRects().length) return;
-        e.preventDefault();
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && inputRef.current) {
+        event.preventDefault();
         inputRef.current.focus();
-      } else if (e.key === 'Escape') {
+      } else if (event.key === 'Escape' && isStatusOpen) {
         setIsStatusOpen(false);
+        if (popoverRef.current?.contains(document.activeElement)) statusRef.current?.focus();
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    }
+    function onPointerDown(event: PointerEvent) {
+      if (!popoverRef.current?.contains(event.target as Node)) setIsStatusOpen(false);
+    }
 
-  useEffect(() => {
-    if (!isStatusOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        setIsStatusOpen(false);
-      }
+    window.addEventListener('keydown', onKeyDown);
+    if (isStatusOpen) document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
     };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
   }, [isStatusOpen]);
 
-  const isHealthy = Boolean(health?.ok && health.database === 'connected' && !healthError);
-  const agentCount = health?.agentCount ?? agents.length;
-  const dbStateLabel = healthError
-    ? 'Disconnected'
-    : health
-    ? health.database === 'connected'
-      ? 'DB Connected'
-      : 'DB Disconnected'
-    : 'Checking...';
+  const checking = !health && !healthError && isCheckingHealth;
+  const healthy = Boolean(health?.ok && health.database === 'connected' && !healthError);
+  const statusLabel = checking ? 'Checking' : healthy ? 'Operational' : 'Degraded';
+  const dot = checking ? 'bg-[#c28618]' : healthy ? 'bg-[#258a64]' : 'bg-[#c74745]';
+  const statusTone = checking
+    ? 'bg-[#fff4dc] text-[#815910]'
+    : healthy
+      ? 'bg-positive-soft text-positive'
+      : 'bg-[#fff0f0] text-[#a73737]';
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-[#e7e2d9] bg-[#fffdfa] px-3 backdrop-blur-md sm:gap-4 sm:px-6">
-      {/* Search Input with ⌘ + F shortcut */}
-      <div className="relative w-full max-w-md">
-        <Search className="w-4 h-4 text-[#777064] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          ref={inputRef}
-          type="text"
-          value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
-          placeholder="Search models, jobs, workflows..."
-          aria-label="Global workspace search"
-          className="w-full rounded-xl border border-[#e7e2d9] bg-[#fffdfa] py-2 pr-8 pl-9 font-sans text-xs text-[#282820] transition-colors placeholder:text-[#777064] focus:border-[#08666c] focus:outline-none sm:pr-14"
-        />
-        {searchQuery ? (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            aria-label="Clear search"
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#665f54] hover:text-[#282820] border border-[#d8d3ca] rounded px-1.5 py-0.5 bg-[#fffdfa]"
-          >
-            Esc
-          </button>
-        ) : (
-          <div className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded border border-[#d8d3ca] bg-[#fffdfa] px-1.5 py-0.5 font-mono text-xs text-[#777064] sm:flex">
-            <span>⌘</span>
-            <span>+</span>
-            <span>F</span>
-          </div>
+    <header className="sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b border-line bg-white/95 px-3 sm:gap-4 sm:px-7 lg:px-9">
+      <div className={`min-w-0 flex-1 items-center gap-2 text-sm ${showSearch ? 'hidden lg:flex' : 'flex'}`}>
+        <span className="hidden text-muted sm:inline">Workspace</span>
+        <ChevronRight aria-hidden="true" className="hidden size-3.5 shrink-0 text-subtle sm:block" />
+        <span className="truncate font-semibold text-ink">{tabLabels[activeTab]}</span>
+      </div>
+      {showSearch && (
+        <div className="relative min-w-0 flex-1 lg:max-w-[20rem] xl:max-w-[24rem]">
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+          <input ref={inputRef} type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape' && searchQuery) setSearchQuery(''); }}
+            placeholder="Search workspace" aria-label="Global workspace search"
+            className="workspace-input h-9 w-full bg-workspace pr-8 pl-9 text-sm [&::-webkit-search-cancel-button]:hidden" />
+          {searchQuery && (
+            <button type="button" onClick={() => { setSearchQuery(''); inputRef.current?.focus(); }} aria-label="Clear search"
+              className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded text-muted hover:bg-lavender focus-visible:outline-2 focus-visible:outline-accent">
+              <X aria-hidden="true" className="size-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="relative ml-auto shrink-0" ref={popoverRef}>
+        <button ref={statusRef} type="button" onClick={() => setIsStatusOpen(open => !open)} aria-expanded={isStatusOpen}
+          aria-label="System Status" title="System Status" data-testid="system-status-indicator"
+          className="flex min-h-9 items-center gap-2 rounded-lg border border-line bg-white px-2.5 text-xs font-medium text-ink transition hover:bg-workspace focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3">
+          <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+          <span className="hidden sm:inline">{statusLabel}</span>
+          <ChevronDown aria-hidden="true" className="size-3.5 text-subtle" />
+        </button>
+
+        {isStatusOpen && (
+          <section aria-label="System Status Details" className="workspace-card absolute top-full right-0 mt-2 w-[min(14rem,calc(100vw-7rem))] space-y-3 p-4 text-xs shadow-xl sm:w-72">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">System status</h2>
+              <span className={`rounded-full px-2 py-1 font-semibold ${statusTone}`}>{statusLabel}</span>
+            </div>
+            <dl className="space-y-2.5 border-y border-line py-3">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="flex items-center gap-1.5 text-muted"><Database aria-hidden="true" className="size-3.5" /> Database</dt>
+                <dd className="text-right font-medium capitalize">{healthError ? 'disconnected' : health?.database ?? 'checking'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="flex items-center gap-1.5 text-muted"><Bot aria-hidden="true" className="size-3.5" /> Agents</dt>
+                <dd className="text-right font-medium">{health?.agentCount ?? agents.length} connected · {health?.activeAgentCount ?? 0} active</dd>
+              </div>
+              {typeof health?.uptimeSeconds === 'number' && (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="flex items-center gap-1.5 text-muted"><Activity aria-hidden="true" className="size-3.5" /> Server uptime</dt>
+                  <dd className="font-medium tabular-nums">{health.uptimeSeconds.toLocaleString()}s</dd>
+                </div>
+              )}
+            </dl>
+            {healthError && <p className="rounded-lg bg-[#fff0f0] p-2 text-[#a73737]">{healthError}</p>}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-subtle">{health?.checkedAt ? `Checked ${new Date(health.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Checking…'}</span>
+              <button type="button" onClick={() => void fetchHealth()} disabled={isCheckingHealth} className="workspace-button min-h-8 px-2 text-xs">
+                <RefreshCw aria-hidden="true" className={`size-3 ${isCheckingHealth ? 'motion-safe:animate-spin' : ''}`} /> Refresh
+              </button>
+            </div>
+          </section>
         )}
       </div>
 
-      {/* Right Controls: System Status + Connect Model */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <div className="relative" ref={popoverRef}>
-          <button
-            type="button"
-            onClick={() => setIsStatusOpen(prev => !prev)}
-            aria-expanded={isStatusOpen}
-            aria-label="System Status"
-            data-testid="system-status-indicator"
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs transition-colors ${
-              health === null && isCheckingHealth
-                ? 'bg-[#fffdfa] border-[#d8d3ca] text-[#4b4941]'
-                : isHealthy
-                ? 'bg-[#fffdfa] border-[#166b66]/25 text-[#1f6b5f] hover:bg-[#e9f2eb]'
-                : 'bg-[#f9ece4] border-[#a44e32]/25 text-[#922d1d] hover:bg-[#f9ece4]'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                health === null && isCheckingHealth
-                  ? 'bg-[#c08a1e] animate-pulse'
-                  : isHealthy
-                  ? 'bg-[#08666c]'
-                  : 'bg-[#b4442a]'
-              }`}
-            />
-            <span className="font-medium text-[#282820] hidden sm:inline">System Status</span>
-            <span className="text-[#777064] hidden sm:inline">·</span>
-            <span className="hidden font-mono text-xs sm:inline">
-              {agentCount} {agentCount === 1 ? 'agent' : 'agents'}
-            </span>
-            <span className="text-[#777064] hidden md:inline">·</span>
-            <span className="font-mono text-xs hidden md:inline">{dbStateLabel}</span>
-          </button>
-
-          {isStatusOpen && (
-            <div
-              role="region"
-              aria-label="System Status Details"
-              className="fixed inset-x-3 top-14 z-50 space-y-3 rounded-2xl border border-[#e7e2d9] bg-[#fffdfa] p-4 text-xs shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-72"
-            >
-              <div className="flex items-center justify-between pb-2.5 border-b border-[#e7e2d9]">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      isHealthy ? 'bg-[#08666c]' : 'bg-[#b4442a]'
-                    }`}
-                  />
-                  <span className="font-semibold text-[#282820]">System Status</span>
-                </div>
-                <span
-                  className={`font-mono text-xs uppercase px-2 py-0.5 rounded border ${
-                    isHealthy
-                      ? 'bg-[#e9f2eb] border-[#166b66]/25 text-[#1f6b5f]'
-                      : 'bg-[#f9ece4] border-[#a44e32]/25 text-[#922d1d]'
-                  }`}
-                >
-                  {isHealthy ? 'Healthy' : 'Degraded'}
-                </span>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#665f54] flex items-center gap-1.5">
-                    <Database className="w-3.5 h-3.5 text-[#777064]" />
-                    Database ({health?.storage || 'sqlite'})
-                  </span>
-                  <span
-                    className={`font-mono font-semibold ${
-                      health?.database === 'connected' && !healthError
-                        ? 'text-[#1f6b5f]'
-                        : 'text-[#922d1d]'
-                    }`}
-                  >
-                    {healthError ? 'disconnected' : health?.database ?? 'checking'}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-[#665f54] flex items-center gap-1.5">
-                    <Bot className="w-3.5 h-3.5 text-[#777064]" />
-                    Connected Agents
-                  </span>
-                  <span className="font-mono text-[#282820] font-semibold">
-                    {agentCount} total ({health?.activeAgentCount ?? 0} active)
-                  </span>
-                </div>
-
-                {typeof health?.uptimeSeconds === 'number' && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#665f54]">Server Uptime</span>
-                    <span className="font-mono text-[#4b4941]">{health.uptimeSeconds}s</span>
-                  </div>
-                )}
-
-                {healthError && (
-                  <div className="p-2 rounded-lg bg-[#f9ece4] border border-[#a44e32]/25 text-[#922d1d] font-mono text-xs">
-                    {healthError}
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-2 border-t border-[#e7e2d9] flex items-center justify-between">
-                <span className="text-xs font-mono text-[#777064]">
-                  {health?.checkedAt
-                    ? `Checked ${new Date(health.checkedAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}`
-                    : 'Checking...'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void fetchHealth()}
-                  disabled={isCheckingHealth}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f2eee6] hover:bg-[#ede9e0] text-[#282820] text-xs font-medium transition-colors disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3 h-3 ${isCheckingHealth ? 'animate-spin' : ''}`} />
-                  <span>Refresh</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setEditingModel(null);
-            setIsConnectModalOpen(true);
-          }}
-          aria-label="Connect Agent"
-          title="Connect Agent"
-          className="flex items-center gap-2 rounded-full bg-[#262922] p-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#3b4236] sm:px-3.5 sm:py-1.5"
-        >
-          <Plug className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Connect Agent</span>
+      {showConnect && (
+        <button type="button" onClick={() => { setEditingModel(null); setIsConnectModalOpen(true); }}
+          className="workspace-button hidden min-h-9 shrink-0 text-xs sm:inline-flex">
+          <Plug aria-hidden="true" className="size-4" /> Connect agent
         </button>
-      </div>
+      )}
     </header>
   );
 }
